@@ -157,6 +157,39 @@ button:disabled {
 .save-state.off {
   color: var(--danger);
 }
+.knob-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.knob-badge.off {
+  color: var(--muted);
+  font-weight: 500;
+  padding-right: 10px;
+}
+.knob-led {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--knob-led);
+  box-shadow: 0 0 8px var(--knob-led);
+}
+/* LED ring colors the knob uses for each mode. */
+.mode-scroll {
+  --knob-led: hsl(0 85% 58%);
+}
+.mode-frames {
+  --knob-led: hsl(120 65% 45%);
+}
+.mode-speed {
+  --knob-led: hsl(240 85% 66%);
+}
 .meta {
   color: var(--muted);
   font-size: 12px;
@@ -835,6 +868,39 @@ button:disabled {
 }
 .save-state.off {
   color: var(--danger);
+}
+.knob-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.knob-badge.off {
+  color: var(--muted);
+  font-weight: 500;
+  padding-right: 10px;
+}
+.knob-led {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--knob-led);
+  box-shadow: 0 0 8px var(--knob-led);
+}
+/* LED ring colors the knob uses for each mode. */
+.mode-scroll {
+  --knob-led: hsl(0 85% 58%);
+}
+.mode-frames {
+  --knob-led: hsl(120 65% 45%);
+}
+.mode-speed {
+  --knob-led: hsl(240 85% 66%);
 }
 .meta {
     display: none;

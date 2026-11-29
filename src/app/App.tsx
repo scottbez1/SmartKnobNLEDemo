@@ -5,6 +5,7 @@ import {
   clipTrackKind,
   copyClips,
   deleteClips,
+  editPoints,
   emptyProject,
   newId,
   pasteClips,
@@ -22,6 +23,8 @@ import { FileMedia, probeFile, SyntheticMedia } from '../media/sources.ts';
 import { loadSaved, requestPersistence, saveMediaBlob, saveProject } from '../persist/autosave.ts';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
+import { useSmartKnob } from './useSmartKnob.ts';
+import type { KnobContext } from '../smartknob/controller.ts';
 import { Icon } from './icons.tsx';
 import { MediaBin } from './MediaBin.tsx';
 import { Timeline, transitionName } from './Timeline.tsx';
@@ -228,6 +231,21 @@ export function App() {
     flash(`${what}. Undo to get your previous project back.`);
   };
 
+  // -- SmartKnob ------------------------------------------------------------
+
+  const editFrames = useMemo(() => editPoints(committed), [committed]);
+  const knobCtx = useMemo<KnobContext>(
+    () => ({
+      totalFrames: totalFrames(committed),
+      playhead: Math.round(pstate.frame),
+      zoom,
+      editFrames,
+      playing: pstate.playing,
+    }),
+    [committed, pstate.frame, pstate.playing, zoom, editFrames],
+  );
+  const knob = useSmartKnob(player, knobCtx, flash);
+
   const zoomBy = (k: number) => setZoom((z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z * k)));
 
   // -- keyboard --------------------------------------------------------------
@@ -302,6 +320,7 @@ export function App() {
                   ? 'Saved in this browser'
                   : 'Autosave off'}
           </span>
+          <KnobBadge knob={knob} />
           <button
             className="btn primary"
             onClick={() => {
@@ -436,6 +455,42 @@ export function App() {
         </div>
       )}
     </div>
+  );
+}
+
+const MODE_LABEL = { scroll: 'Scroll', frames: 'Frames', speed: 'Speed' } as const;
+
+function KnobBadge({ knob }: { knob: ReturnType<typeof useSmartKnob> }) {
+  if (knob.status === 'unavailable') {
+    return (
+      <span className="knob-badge off" title="Connecting a SmartKnob needs Web Serial (Chrome or Edge on a computer)">
+        <Icon name="knob" size={16} /> <span className="knob-text">No Web Serial</span>
+      </span>
+    );
+  }
+  if (knob.status !== 'connected') {
+    return (
+      <button
+        className="btn"
+        onClick={() => void knob.connect()}
+        disabled={knob.status === 'connecting'}
+        data-testid="knob-connect"
+      >
+        <Icon name="knob" size={16} /> <span className="knob-text">{knob.status === 'connecting' ? 'Connecting…' : 'Connect knob'}</span>
+      </button>
+    );
+  }
+  return (
+    <span className={`knob-badge mode-${knob.mode}`} data-testid="knob-mode" data-mode={knob.mode}>
+      <span className="knob-led" aria-hidden="true" />
+      <span className="knob-text">
+        {MODE_LABEL[knob.mode]}
+        {knob.mode === 'speed' && knob.speed !== 0 ? ` ${knob.speed}×` : ''}
+      </span>
+      <button className="flag" title="Disconnect knob" onClick={knob.disconnect}>
+        <Icon name="close" size={12} />
+      </button>
+    </span>
   );
 }
 

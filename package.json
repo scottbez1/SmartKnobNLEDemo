@@ -10,7 +10,8 @@
     "build:artifact": "npm run build && node scripts/build-artifact.mjs",
     "test:unit": "node --test \"tests/unit/*.test.ts\"",
     "test:e2e": "playwright test",
-    "test": "npm run test:unit && npm run test:e2e"
+    "test": "npm run test:unit && npm run test:e2e",
+    "proto": "pbjs -t static-module -w es6 --no-create --no-verify --no-delimited --no-typeurl --force-number -o src/smartknob/proto/smartknob.js proto/smartknob.proto && pbts -o src/smartknob/proto/smartknob.d.ts src/smartknob/proto/smartknob.js"
   },
   "dependencies": {
     "mediabunny": "1.66.5",

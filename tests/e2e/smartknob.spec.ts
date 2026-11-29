@@ -1,0 +1,92 @@
+import { expect, test, type Page } from '@playwright/test';
+import { FakeKnob } from './fakeKnob.ts';
+
+test.skip(({ isMobile }) => isMobile, 'Web Serial is a desktop feature');
+
+const FPS = 30;
+// Edit points in the demo project (clip edges on all tracks, start and last frame).
+const DEMO_EDITS = [0, 15, 105, 120, 255, 270, 345, 375, 479];
+
+async function playheadFrame(page: Page): Promise<number> {
+  const [hh, mm, ss, ff] = (await page.getByTestId('timecode').innerText()).split(':').map(Number);
+  return ((hh * 60 + mm) * 60 + ss) * FPS + ff;
+}
+
+async function connect(page: Page): Promise<FakeKnob> {
+  const knob = await FakeKnob.install(page);
+  await page.goto('/');
+  await page.getByTestId('knob-connect').click();
+  await expect(page.getByTestId('knob-mode')).toHaveAttribute('data-mode', 'scroll');
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Scroll');
+  return knob;
+}
+
+test('connects and sends the Scroll config with edit-point detents', async ({ page }) => {
+  const knob = await connect(page);
+  expect(knob.config.detentPositions?.length).toBe(5);
+  expect(knob.config.ledHue).toBe(0);
+  expect(knob.config.minPosition).toBe(0);
+  expect(knob.config.maxPosition).toBeGreaterThan(0);
+});
+
+test('Scroll mode: turning moves the playhead and detents land on edit points', async ({ page }) => {
+  const knob = await connect(page);
+  const detents = knob.config.detentPositions!;
+  const target = detents.find((d) => d > 0)!;
+  await knob.turnTo(target);
+  await expect.poll(() => playheadFrame(page)).toBeGreaterThan(0);
+  expect(DEMO_EDITS).toContain(await playheadFrame(page));
+  // Detents follow the knob: near the far end, a different nearest five are sent.
+  const before = JSON.stringify(knob.config.detentPositions);
+  await knob.turnTo(knob.config.maxPosition! - 1, 0.2);
+  await expect.poll(() => JSON.stringify(knob.config.detentPositions)).not.toBe(before);
+});
+
+test('press cycles modes and Frames mode steps one frame per position', async ({ page }) => {
+  const knob = await connect(page);
+  await knob.press();
+  await expect(page.getByTestId('knob-mode')).toHaveAttribute('data-mode', 'frames');
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Frames');
+  expect(knob.config.ledHue).toBe(85);
+  await knob.turnTo(50);
+  await expect.poll(() => playheadFrame(page)).toBe(50);
+  await knob.turnTo(51);
+  await expect.poll(() => playheadFrame(page)).toBe(51);
+
+  // Seeking in the UI moves the knob to match.
+  const ruler = page.getByTestId('ruler');
+  const box = (await ruler.boundingBox())!;
+  await ruler.click({ position: { x: box.width * 0.3, y: 10 } });
+  const uiFrame = await playheadFrame(page);
+  await expect.poll(() => knob.position).toBe(uiFrame);
+
+  await knob.press();
+  await expect(page.getByTestId('knob-mode')).toHaveAttribute('data-mode', 'speed');
+  await knob.press();
+  await expect(page.getByTestId('knob-mode')).toHaveAttribute('data-mode', 'scroll');
+});
+
+test('Speed mode shuttles forward and backward, and stops at 0', async ({ page }) => {
+  const knob = await connect(page);
+  await knob.press();
+  // The knob must have the new mode's config before its states count.
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Frames');
+  await knob.turnTo(150);
+  await expect.poll(() => playheadFrame(page)).toBe(150);
+  await knob.press();
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Speed');
+  expect(knob.config.minPosition).toBe(-6);
+  expect(knob.config.maxPosition).toBe(6);
+
+  await knob.turnTo(2); // 2x forward
+  await expect(page.getByTestId('knob-mode')).toContainText('2×');
+  await expect.poll(() => playheadFrame(page)).toBeGreaterThan(160);
+  await knob.turnTo(0);
+  const stopped = await playheadFrame(page);
+  await page.waitForTimeout(200);
+  expect(await playheadFrame(page)).toBe(stopped);
+
+  await knob.turnTo(-2); // 2x reverse
+  await expect.poll(() => playheadFrame(page)).toBeLessThan(stopped - 5);
+  await knob.turnTo(0);
+});
