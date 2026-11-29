@@ -88,3 +88,36 @@ test('audio segments respect mute and transitions', () => {
   p = updateTrack(p, v.id, { muted: true });
   assert.equal(audioSegments(p).length, 0);
 });
+
+test('out transition fades a clip with nothing after it', async () => {
+  let p = setup();
+  const v = p.tracks[0];
+  p = addClip(p, { ...clip('a', v.id, 0, 30), transitionOut: { type: 'dipBlack', duration: 10 } });
+  const { outTransitionWindow } = await import('../../src/core/compose.ts');
+  assert.deepEqual(outTransitionWindow(p, p.clips[0]), { start: 20, end: 30 });
+  assert.equal(trackFrameAt(p, v, 19).overlay, undefined);
+  assert.ok(trackFrameAt(p, v, 29).overlay!.alpha > 0.9);
+  // Audio fades out over the same frames.
+  assert.equal(audioSegments(p)[0].fadeOut, 10);
+  // A clip placed right after takes over the cut: the out-transition stops applying.
+  p = addClip(p, clip('b', v.id, 30, 30));
+  assert.equal(outTransitionWindow(p, p.clips[0]), undefined);
+});
+
+test('edge transitions: a clip end touching the next clip is that cut', async () => {
+  const t = await import('../../src/core/timeline.ts');
+  let p = setup();
+  const v = p.tracks[0];
+  p = addClip(p, clip('a', v.id, 0, 30));
+  p = addClip(p, clip('b', v.id, 30, 20));
+  assert.deepEqual(t.transitionOwner(p, 'a', 'out'), { clipId: 'b', edge: 'in' });
+  p = t.setEdgeTransition(p, 'a', 'out', { type: 'dissolve', duration: 500 });
+  // Stored on b, and clamped to fit both clips.
+  assert.equal(p.clips.find((c) => c.id === 'b')!.transitionIn!.duration, 40);
+  assert.equal(p.clips.find((c) => c.id === 'a')!.transitionOut, undefined);
+  // A free end stores its own out-transition, clamped to the clip.
+  p = t.setEdgeTransition(p, 'b', 'out', { type: 'dipWhite', duration: 500 });
+  assert.equal(p.clips.find((c) => c.id === 'b')!.transitionOut!.duration, 20);
+  p = t.setEdgeTransition(p, 'b', 'out', undefined);
+  assert.equal(p.clips.find((c) => c.id === 'b')!.transitionOut, undefined);
+});

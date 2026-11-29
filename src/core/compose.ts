@@ -34,6 +34,20 @@ export function previousAdjacent(p: Project, c: Clip): Clip | undefined {
   return p.clips.find((o) => o.trackId === c.trackId && o.id !== c.id && clipEnd(o) === c.start);
 }
 
+/** The clip on the same track that starts exactly where `c` ends. */
+export function nextAdjacent(p: Project, c: Clip): Clip | undefined {
+  const end = clipEnd(c);
+  return p.clips.find((o) => o.trackId === c.trackId && o.id !== c.id && o.start === end);
+}
+
+/** Frame range a clip's out-transition covers (only when nothing follows it). */
+export function outTransitionWindow(p: Project, c: Clip): Window | undefined {
+  const t = c.transitionOut;
+  if (!t || t.duration <= 0 || nextAdjacent(p, c)) return undefined;
+  const end = clipEnd(c);
+  return { start: Math.max(c.start, end - t.duration), end };
+}
+
 /** Frame range a clip's in-transition covers. */
 export function transitionWindow(p: Project, c: Clip): Window | undefined {
   const t = c.transitionIn;
@@ -76,7 +90,16 @@ export function trackFrameAt(p: Project, track: Track, frame: number): TrackFram
 
   const c = clips.find((x) => frame >= x.start && frame < clipEnd(x));
   if (!c) return { layers: [] };
-  return { layers: [{ clip: c, sourceFrame: sourceFrameFor(p, c, frame), alpha: 1 }] };
+  const layer = { clip: c, sourceFrame: sourceFrameFor(p, c, frame), alpha: 1 };
+  const out = outTransitionWindow(p, c);
+  if (out && frame >= out.start) {
+    // Fade out: dissolve to what's below, or dip to a color.
+    const progress = (frame - out.start + 0.5) / (out.end - out.start);
+    const type = c.transitionOut!.type;
+    if (type === 'dissolve') return { layers: [{ ...layer, alpha: 1 - progress }] };
+    return { layers: [layer], overlay: { color: type === 'dipBlack' ? 'black' : 'white', alpha: progress } };
+  }
+  return { layers: [layer] };
 }
 
 /** Video tracks in compositing order (bottom first), skipping hidden ones. */
@@ -110,9 +133,15 @@ export function audioSegments(p: Project): AudioSegment[] {
     for (const c of p.clips) {
       if (c.trackId !== t.id || c.kind !== 'media') continue;
       if (!clipStreams(p, c).audio) continue;
-      const next = p.clips.find((o) => o.trackId === t.id && o.start === clipEnd(c) && o.transitionIn);
-      const fadeIn = c.transitionIn ? Math.ceil(c.transitionIn.duration / 2) : 0;
-      const fadeOut = next?.transitionIn ? Math.floor(next.transitionIn.duration / 2) : 0;
+      const next = nextAdjacent(p, c);
+      const prev = previousAdjacent(p, c);
+      // Cut transitions fade over their half on each side; edge fades use the full length.
+      const fadeIn = c.transitionIn ? (prev ? Math.ceil(c.transitionIn.duration / 2) : c.transitionIn.duration) : 0;
+      const fadeOut = next
+        ? next.transitionIn
+          ? Math.floor(next.transitionIn.duration / 2)
+          : 0
+        : (c.transitionOut?.duration ?? 0);
       out.push({
         clip: c,
         start: c.start,

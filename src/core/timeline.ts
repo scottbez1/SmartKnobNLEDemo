@@ -156,7 +156,7 @@ export function clearRange(
       out.push(c);
       continue;
     }
-    if (c.start < start) out.push({ ...c, duration: start - c.start });
+    if (c.start < start) out.push({ ...c, duration: start - c.start, transitionOut: undefined });
     if (cEnd > end) out.push(trimHead(c, end));
   }
   return out;
@@ -166,6 +166,7 @@ export function clearRange(
 function trimHead(c: Clip, at: number, id = newId()): Clip {
   const offset = at - c.start;
   const base = { ...c, id, start: at, duration: c.duration - offset, transitionIn: undefined, linkId: undefined };
+  // (The tail keeps the original out-transition.)
   if (c.kind === 'media') return { ...base, sourceIn: (c as MediaClip).sourceIn + offset } as Clip;
   return base as Clip;
 }
@@ -294,7 +295,7 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', frame: n
 export function splitClip(p: Project, id: string, frame: number, rightLinkId?: string): Project {
   const c = p.clips.find((x) => x.id === id);
   if (!c || frame <= c.start || frame >= clipEnd(c)) return p;
-  const left = { ...c, duration: frame - c.start };
+  const left = { ...c, duration: frame - c.start, transitionOut: undefined };
   const right = { ...trimHead(c, frame), linkId: rightLinkId };
   return { ...p, clips: p.clips.flatMap((x) => (x.id === id ? [left, right] : [x])) };
 }
@@ -340,6 +341,64 @@ export function splitAt(
     out = splitClip(out, c.id, frame, link);
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Transitions at clip edges
+
+export type Edge = 'in' | 'out';
+
+/** A transition is identified by the clip that owns it and which edge. */
+export interface TransitionRef {
+  clipId: string;
+  edge: Edge;
+}
+
+function adjacentAfter(p: Project, c: Clip): Clip | undefined {
+  const end = clipEnd(c);
+  return p.clips.find((o) => o.trackId === c.trackId && o.id !== c.id && o.start === end);
+}
+function adjacentBefore(p: Project, c: Clip): Clip | undefined {
+  return p.clips.find((o) => o.trackId === c.trackId && o.id !== c.id && clipEnd(o) === c.start);
+}
+
+/**
+ * Where a transition at a clip's edge is stored. A clip's end that touches the
+ * next clip is that cut, owned by the next clip's in-transition.
+ */
+export function transitionOwner(p: Project, clipId: string, edge: Edge): TransitionRef | undefined {
+  const c = p.clips.find((x) => x.id === clipId);
+  if (!c) return undefined;
+  if (edge === 'out') {
+    const next = adjacentAfter(p, c);
+    if (next) return { clipId: next.id, edge: 'in' };
+  }
+  return { clipId, edge };
+}
+
+export function getTransition(p: Project, ref: TransitionRef): Transition | undefined {
+  const c = p.clips.find((x) => x.id === ref.clipId);
+  return ref.edge === 'in' ? c?.transitionIn : c?.transitionOut;
+}
+
+/** Longest a transition at this edge can be (it must fit inside the clips it touches). */
+export function maxTransition(p: Project, ref: TransitionRef): number {
+  const c = p.clips.find((x) => x.id === ref.clipId);
+  if (!c) return 0;
+  if (ref.edge === 'in') {
+    const prev = adjacentBefore(p, c);
+    return prev ? 2 * Math.min(prev.duration, c.duration) : c.duration;
+  }
+  return c.duration;
+}
+
+/** Set or clear (t = undefined) the transition at a clip edge. Durations are clamped to fit. */
+export function setEdgeTransition(p: Project, clipId: string, edge: Edge, t: Transition | undefined): Project {
+  const ref = transitionOwner(p, clipId, edge);
+  if (!ref) return p;
+  const fitted = t && { ...t, duration: Math.max(2, Math.min(Math.round(t.duration), maxTransition(p, ref))) };
+  const key = ref.edge === 'in' ? 'transitionIn' : 'transitionOut';
+  return { ...p, clips: p.clips.map((c) => (c.id === ref.clipId ? { ...c, [key]: fitted } : c)) };
 }
 
 export function setTransition(p: Project, id: string, t: Transition | undefined): Project {
@@ -449,10 +508,11 @@ export function changeFrameRate(p: Project, fps: number): Project {
     const start = conv(c.start);
     const duration = Math.max(1, conv(c.start + c.duration) - start);
     const transitionIn = c.transitionIn && { ...c.transitionIn, duration: Math.max(2, conv(c.transitionIn.duration)) };
-    if (c.kind !== 'media') return { ...c, start, duration, transitionIn };
+    const transitionOut = c.transitionOut && { ...c.transitionOut, duration: Math.max(2, conv(c.transitionOut.duration)) };
+    if (c.kind !== 'media') return { ...c, start, duration, transitionIn, transitionOut };
     const max = media[c.mediaId]?.durationFrames ?? Infinity;
     const sourceIn = Math.max(0, Math.min(conv(c.sourceIn), max - duration));
-    return { ...c, start, duration: Math.min(duration, max - sourceIn), sourceIn, transitionIn };
+    return { ...c, start, duration: Math.min(duration, max - sourceIn), sourceIn, transitionIn, transitionOut };
   });
   return { ...p, fps, media, clips };
 }

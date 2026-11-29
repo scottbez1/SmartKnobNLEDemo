@@ -890,9 +890,10 @@ button:disabled {
   bottom: 6px;
   display: grid;
   place-items: center;
-  overflow: hidden;
+  overflow: visible;
   border-radius: 3px;
-  pointer-events: none;
+  cursor: pointer;
+  touch-action: pan-x pan-y;
   font-size: 9px;
   font-weight: 600;
   color: #fff;
@@ -907,12 +908,52 @@ button:disabled {
     rgb(235 237 240 / 0.8);
   color: #111;
 }
-.tl-trans span {
+.tl-trans-label {
+  overflow: hidden;
+  max-width: 100%;
   white-space: nowrap;
+  pointer-events: none;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
 }
-.tl-trans.t-dipWhite span {
+.tl-trans.t-dipWhite .tl-trans-label {
   text-shadow: none;
+}
+.tl-trans.passive {
+  pointer-events: none;
+}
+.tl-trans:hover {
+  border-color: #fff;
+}
+.tl-trans.selected {
+  z-index: 5;
+  touch-action: none;
+  border: 2px solid var(--accent);
+}
+/* Drag these to change the transition's length. */
+.tl-trans-handle {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 16px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.tl-trans-handle.l {
+  left: -9px;
+}
+.tl-trans-handle.r {
+  right: -9px;
+}
+.tl-trans-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 6px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
 }
 /* Full source length of a clip being trimmed. */
 .tl-ghost {
@@ -1127,6 +1168,18 @@ button:disabled {
     width: 36px;
     height: 36px;
   }
+  /* Phones keep start/end and frame steps; jog is on the knob and J/L keys. */
+  .icon-btn.jog:nth-child(2),
+  .icon-btn.jog:nth-child(6),
+  .tc-total {
+    display: none;
+  }
+  .transport {
+    grid-template-columns: auto 1fr;
+  }
+  .transport-buttons {
+    justify-content: flex-end;
+  }
   .media-toggle {
     display: inline-flex;
   }
@@ -1190,6 +1243,18 @@ button:disabled {
 
 /* Bigger grab areas for fingers. */
 @media (pointer: coarse) {
+  .tl-trans-handle {
+    width: 26px;
+  }
+  .tl-trans-handle.l {
+    left: -14px;
+  }
+  .tl-trans-handle.r {
+    right: -14px;
+  }
+  .tl-trans-handle::after {
+    left: 11px;
+  }
   .clip-handle {
     width: 28px;
   }

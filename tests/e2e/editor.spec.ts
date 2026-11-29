@@ -7,6 +7,8 @@ const DEMO_CLIPS = 14; // six Big Buck Bunny clips with linked audio, and two ti
 test('demo project loads and renders a frame', async ({ page }) => {
   await page.goto('/');
   await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  // The demo fades up from black, so look 2 s in.
+  for (let i = 0; i < 48; i++) await page.getByTestId('frame-fwd').click();
   // Something non-black is drawn in the preview.
   await expect
     .poll(() =>
@@ -211,7 +213,8 @@ test.describe('timeline drawing', () => {
     // Burrow has a 24-frame cross dissolve at the cut at frame 108.
     const burrow = page.locator('[data-track="V1"] [data-testid="clip"]').nth(1);
     const cut = (await burrow.boundingBox())!.x;
-    const v1 = page.locator('[data-track="V1"] .tl-trans').first();
+    // The first V1 transition is the fade up at the start; the second is this cut.
+    const v1 = page.locator('[data-track="V1"] .tl-trans').nth(1);
     const t = (await v1.boundingBox())!;
     const clipW = (await burrow.boundingBox())!.width; // 120 frames
     const pxPerFrame = clipW / 120;
@@ -229,5 +232,79 @@ test.describe('timeline drawing', () => {
     await page.mouse.wheel(0, -100);
     await page.keyboard.up('Control');
     await expect.poll(async () => (await clip.boundingBox())!.width).toBeGreaterThan(w0 * 2);
+  });
+});
+
+test.describe('transitions', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse');
+
+  const framesOf = async (page: Page, i: number) =>
+    Number((await page.locator('[data-track="V1"] [data-testid="transition"]').nth(i).getAttribute('title'))!.match(/(\d+) frames/)![1]);
+
+  test('select a transition, drag its edge to resize, delete it', async ({ page }) => {
+    await page.goto('/');
+    const trans = page.locator('[data-track="V1"] [data-testid="transition"]').nth(1); // Burrow cut, 24 frames
+    expect(await framesOf(page, 1)).toBe(24);
+    const b = (await trans.boundingBox())!;
+    await trans.click({ position: { x: b.width / 2, y: b.height / 2 } });
+    await expect(trans).toHaveClass(/selected/);
+    await expect(page.locator('.insp-title')).toHaveText('Cross Dissolve');
+    // Drag the right edge out: a centered cut transition grows on both sides.
+    const h = (await trans.locator('.tl-trans-handle.r').boundingBox())!;
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 + b.width / 2, h.y + h.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(() => framesOf(page, 1)).toBeGreaterThan(40);
+    // The linked audio transition followed.
+    const audio = page.locator('[data-track="A1"] [data-testid="transition"]').nth(1);
+    await expect(audio).toHaveAttribute('title', new RegExp(`${await framesOf(page, 1)} frames`));
+    // Fade-in, three cuts and the fade-out: one fewer after deleting.
+    await page.keyboard.press('Delete');
+    await expect(page.locator('[data-track="V1"] [data-testid="transition"]')).toHaveCount(4);
+  });
+
+  test('out transition from the inspector; Ctrl+T adds one at the nearest cut', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const outs = page.locator('[data-track="V1"] [data-testid="transition"][data-edge="out"]');
+    await expect(outs).toHaveCount(1); // the demo's final fade to black
+    // Give Burrow an end transition: it touches Butterfly, so it becomes that cut.
+    const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(1);
+    await v.click();
+    await expect(page.locator('#clip-out-type')).toHaveValue('');
+    await page.locator('#clip-out-type').selectOption('dipWhite');
+    await expect(page.locator('#clip-out-type')).toHaveValue('dipWhite');
+    await expect(page.locator('[data-track="V1"] [data-testid="transition"]')).toHaveCount(6);
+    // Add one at the Rodents → The plan cut (18:00), which has none yet.
+    const before = await page.locator('[data-track="V1"] [data-testid="transition"]').count();
+    // Clear the selection (Ctrl+T only looks at selected clips when there are any).
+    const lane = (await page.locator('[data-track="V1"] .tl-lane').boundingBox())!;
+    const tl = (await page.getByTestId('timeline').boundingBox())!;
+    await page.mouse.click(tl.x + tl.width - 12, lane.y + lane.height / 2);
+    await expect(page.locator('.inspector.empty')).toBeVisible();
+    await page.keyboard.press('Home');
+    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown'); // 0:18 3:18 4:12 9:12 13:12 18:00
+    await expect(timecode(page)).toHaveText('00:00:18:00');
+    await page.getByTestId('add-transition').click();
+    await expect(page.locator('[data-track="V1"] [data-testid="transition"]')).toHaveCount(before + 1);
+    await expect(page.locator('.insp-title')).toHaveText('Cross Dissolve');
+  });
+
+  test('frame step buttons move one frame, and repeat while held', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    await page.getByTestId('frame-fwd').click();
+    await expect(timecode(page)).toHaveText('00:00:00:01');
+    await page.getByTestId('frame-fwd').click();
+    await page.getByTestId('frame-back').click();
+    await expect(timecode(page)).toHaveText('00:00:00:01');
+    const b = (await page.getByTestId('frame-fwd').boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(900);
+    await page.mouse.up();
+    const [, , ss, ff] = (await timecode(page).innerText()).split(':').map(Number);
+    expect(ss * 24 + ff).toBeGreaterThan(5);
   });
 });

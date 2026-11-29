@@ -26,8 +26,13 @@ interface ClipBase {
   start: number;
   /** Length on the timeline, in frames. */
   duration: number;
-  /** Optional transition at the clip's in-point. */
+  /** Optional transition at the clip's in-point (a cut transition if a clip ends right there). */
   transitionIn?: Transition;
+  /**
+   * Optional transition at the clip's out-point, used only when no clip
+   * starts right after it (otherwise that clip's `transitionIn` owns the cut).
+   */
+  transitionOut?: Transition;
   /** Clips sharing a link id (a video clip and its audio) edit together. */
   linkId?: string;
 }

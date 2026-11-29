@@ -42,7 +42,7 @@ export function demoProject(): Project {
 
   // [media, source in (s), length (s), transition into this clip]
   const cuts: [MediaInfo, number, number, Clip['transitionIn']][] = [
-    [m.meadow, 0.5, 4.5, undefined],
+    [m.meadow, 0.5, 4.5, { type: 'dipBlack', duration: 24 }], // fade up from black
     [m.burrow, 1, 5, { type: 'dissolve', duration: 24 }],
     [m.butterfly, 1, 4, undefined],
     [m.rodents, 1.5, 4.5, { type: 'dipBlack', duration: 20 }],
@@ -56,10 +56,13 @@ export function demoProject(): Project {
     for (const c of clipsForMedia(info, at, v1.id, a1.id, s(inSec), s(lenSec))) clips.push({ ...c, transitionIn });
     at += s(lenSec);
   }
+  // Fade the last shot (picture and sound) to black.
+  for (const c of clips.slice(-2)) c.transitionOut = { type: 'dipBlack', duration: 36 };
   clips.push(
     {
       id: newId(), kind: 'text', text: 'Big Buck Bunny', trackId: v2.id, start: s(0.75), duration: s(3),
       transitionIn: { type: 'dissolve', duration: 12 },
+      transitionOut: { type: 'dissolve', duration: 12 },
     },
     {
       id: newId(), kind: 'text', text: '© Blender Foundation · CC BY 3.0', trackId: v2.id,

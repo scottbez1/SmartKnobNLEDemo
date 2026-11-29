@@ -12,14 +12,26 @@ import {
   pasteClips,
   removeTrack,
   setResolution,
-  setTransition,
+  setEdgeTransition,
+  getTransition,
+  transitionOwner,
+  type Edge,
+  type TransitionRef,
   splitAt,
   totalFrames,
   updateTrack,
   withLinked,
   type ClipboardData,
 } from '../core/timeline.ts';
-import { clipEnd, type Clip, type MediaInfo, type Project, type TextClip, type TransitionType } from '../core/types.ts';
+import {
+  clipEnd,
+  type Clip,
+  type MediaInfo,
+  type Project,
+  type TextClip,
+  type Transition,
+  type TransitionType,
+} from '../core/types.ts';
 import { trackFrameAt, videoTracksBottomUp } from '../core/compose.ts';
 import { visuals } from '../media/visuals.ts';
 import { shortDuration, timecode } from './format.ts';
@@ -34,7 +46,7 @@ import { useSmartKnob } from './useSmartKnob.ts';
 import type { KnobContext } from '../smartknob/controller.ts';
 import { Icon } from './icons.tsx';
 import { MediaBin } from './MediaBin.tsx';
-import { Timeline, transitionName, type Tool } from './Timeline.tsx';
+import { Timeline, transitionLabel, transitionName, type Tool } from './Timeline.tsx';
 import { Viewer } from './Viewer.tsx';
 
 const ZOOM_MIN = 0.05;
@@ -178,8 +190,47 @@ export function App() {
   // -- actions ---------------------------------------------------------------
 
   const apply = (fn: (p: Project) => Project, select?: string[]) => dispatch({ type: 'apply', fn, select });
-  const select = (ids: string[]) =>
+  const [transSel, setTransSel] = useState<TransitionRef | null>(null);
+  const select = (ids: string[]) => {
+    setTransSel(null);
     dispatch({ type: 'select', ids: linked ? withLinked(committed, ids) : ids });
+  };
+  const selectTransition = (ref: TransitionRef | null) => {
+    dispatch({ type: 'select', ids: [] });
+    setTransSel(ref);
+  };
+
+  /** Set a transition at a clip edge (and the same edge of linked clips). */
+  const setEdge = (clipId: string, edge: Edge, type: TransitionType | null, duration: number) => {
+    const ids = linked ? withLinked(committed, [clipId]) : [clipId];
+    apply((p) => ids.reduce((acc, id) => setEdgeTransition(acc, id, edge, type ? { type, duration } : undefined), p));
+  };
+
+  const deleteTransition = () => {
+    if (!transSel) return;
+    setEdge(transSel.clipId, transSel.edge, null, 0);
+    setTransSel(null);
+  };
+
+  /** Ctrl+T: a one-second cross dissolve at the clip edge nearest the playhead. */
+  const addTransitionAtPlayhead = () => {
+    const f = Math.round(playhead);
+    const pool = editor.selection.length ? committed.clips.filter((c) => editor.selection.includes(c.id)) : committed.clips;
+    let best: { clip: Clip; edge: Edge; d: number } | null = null;
+    for (const c of pool) {
+      for (const [edge, at] of [['in', c.start], ['out', clipEnd(c)]] as const) {
+        const d = Math.abs(at - f);
+        if (!best || d < best.d) best = { clip: c, edge, d };
+      }
+    }
+    if (!best) return;
+    setEdge(best.clip.id, best.edge, 'dissolve', committed.fps);
+    const ref = transitionOwner(committed, best.clip.id, best.edge);
+    if (ref) {
+      dispatch({ type: 'select', ids: [] });
+      setTransSel(ref);
+    }
+  };
 
   /** Razor at a frame: the clip (and linked partners) under the blade. */
   const doBlade = (clipId: string, frame: number) => {
@@ -200,6 +251,7 @@ export function App() {
     apply((p) => splitAt(p, f, ids.size ? (c) => ids.has(c.id) : undefined));
   };
   const doDelete = () => {
+    if (transSel) return deleteTransition();
     if (!editor.selection.length) return;
     apply((p) => deleteClips(p, editor.selection), []);
   };
@@ -312,8 +364,8 @@ export function App() {
   const keyActions = useRef<Record<string, () => void>>({});
   keyActions.current = {
     ' ': () => player.toggle(),
-    ArrowLeft: () => player.seek(Math.round(playhead) - 1),
-    ArrowRight: () => player.seek(Math.round(playhead) + 1),
+    ArrowLeft: () => player.step(-1),
+    ArrowRight: () => player.step(1),
     ArrowUp: () => jumpEdit(-1),
     ArrowDown: () => jumpEdit(1),
     Home: () => player.seek(0),
@@ -341,6 +393,7 @@ export function App() {
         if (k === 'z') dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
         else if (k === 'y') dispatch({ type: 'redo' });
         else if (k === 'b') doSplitRef.current();
+        else if (k === 't') addTransitionRef.current();
         else if (k === 'l' && e.shiftKey) setLinked((x) => !x);
         else if (k === 'c') doCopyRef.current();
         else if (k === 'v') doPasteRef.current();
@@ -363,6 +416,8 @@ export function App() {
   doPasteRef.current = doPaste;
   const doSplitRef = useRef(doSplit);
   doSplitRef.current = doSplit;
+  const addTransitionRef = useRef(addTransitionAtPlayhead);
+  addTransitionRef.current = addTransitionAtPlayhead;
 
   // Name of the clip on screen (top-most visible video track at the playhead).
   const onScreen = useMemo(() => {
@@ -507,6 +562,15 @@ export function App() {
           <button className="tool" onClick={addTitle} title="Add title at playhead (T)">
             <Icon name="text" />
           </button>
+          <button
+            className="tool"
+            onClick={addTransitionAtPlayhead}
+            disabled={committed.clips.length === 0}
+            title="Add a cross dissolve at the nearest cut (Ctrl+T)"
+            data-testid="add-transition"
+          >
+            <Icon name="transition" />
+          </button>
           <button className="tool labeled" onClick={() => apply((p) => addTrack(p, 'video'))} title="Add video track">
             <Icon name="plus" size={14} /> V
           </button>
@@ -536,13 +600,11 @@ export function App() {
 
       <Inspector
         clip={single}
+        transition={transSel}
         count={editor.selection.length}
         project={committed}
-        onTransition={(type, duration) => {
-          if (!single) return;
-          const ids = linked ? withLinked(committed, [single.id]) : [single.id];
-          apply((p) => ids.reduce((acc, id) => setTransition(acc, id, type ? { type, duration } : undefined), p));
-        }}
+        onEdge={setEdge}
+        onDeleteTransition={deleteTransition}
         onText={(text) =>
           single &&
           apply((p) => ({
@@ -566,6 +628,8 @@ export function App() {
           onSeek={(f) => player.seek(f)}
           onZoom={(z) => setZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)))}
           onSelect={select}
+          selectedTransition={transSel}
+          onSelectTransition={selectTransition}
           onBlade={doBlade}
           onPreview={(p) => dispatch({ type: 'preview', project: p })}
           onCommitPreview={() => dispatch({ type: 'commitPreview' })}
@@ -641,12 +705,47 @@ const TRANSITIONS: TransitionType[] = ['dissolve', 'dipBlack', 'dipWhite'];
 
 function Inspector(props: {
   clip: Clip | undefined;
+  transition: TransitionRef | null;
   count: number;
   project: Project;
-  onTransition(type: TransitionType | null, duration: number): void;
+  onEdge(clipId: string, edge: Edge, type: TransitionType | null, duration: number): void;
+  onDeleteTransition(): void;
   onText(text: string): void;
 }) {
-  const { clip, project } = props;
+  const { clip, project, transition } = props;
+  const fps = project.fps;
+  const defaultDur = fps; // one second, like most editors
+
+  if (transition) {
+    const t = getTransition(project, transition);
+    const owner = project.clips.find((c) => c.id === transition.clipId);
+    if (t && owner) {
+      const cut = transition.edge === 'in' && project.clips.some((o) => o.trackId === owner.trackId && clipEnd(o) === owner.start);
+      const at = transition.edge === 'in' ? owner.start : clipEnd(owner);
+      return (
+        <div className="inspector" aria-label="Inspector">
+          <div className="insp-clip">
+            <span className="insp-title">{transitionLabel(t.type, cut ? 'cut' : transition.edge)}</span>
+            <span className="insp-meta">
+              {cut ? 'Cut' : transition.edge === 'in' ? 'Clip start' : 'Clip end'} at {timecode(at, fps)}
+            </span>
+          </div>
+          <TransitionFields
+            id="trans"
+            label="Transition"
+            value={t}
+            allowNone={false}
+            onChange={(type, d) => props.onEdge(transition.clipId, transition.edge, type, d)}
+            defaultDur={defaultDur}
+          />
+          <button className="btn" onClick={props.onDeleteTransition} title="Delete transition (Del)" data-testid="delete-transition">
+            <Icon name="trash" size={14} /> Delete
+          </button>
+        </div>
+      );
+    }
+  }
+
   if (!clip) {
     return (
       <div className="inspector empty" aria-label="Inspector">
@@ -654,15 +753,16 @@ function Inspector(props: {
         <span className="insp-hint">
           {props.count > 1
             ? `${props.count} clips selected`
-            : 'Select a clip to edit its transition or title. Drag clips to move them, or drag their edges to trim.'}
+            : 'Select a clip or transition to edit it. Ctrl+T adds a transition at the nearest cut.'}
         </span>
       </div>
     );
   }
-  const fps = project.fps;
-  const t = clip.transitionIn;
-  const dur = t?.duration ?? Math.round(fps * 0.67);
   const name = clip.kind === 'text' ? 'Title' : (project.media[clip.mediaId]?.name ?? 'Clip');
+  const edgeT = (edge: Edge) => {
+    const ref = transitionOwner(project, clip.id, edge);
+    return ref ? getTransition(project, ref) : undefined;
+  };
   return (
     <div className="inspector" aria-label="Inspector">
       <div className="insp-clip">
@@ -683,14 +783,46 @@ function Inspector(props: {
           />
         </label>
       )}
+      <TransitionFields
+        id="clip-in"
+        label="Start"
+        value={edgeT('in')}
+        allowNone
+        defaultDur={defaultDur}
+        onChange={(type, d) => props.onEdge(clip.id, 'in', type, d)}
+      />
+      <TransitionFields
+        id="clip-out"
+        label="End"
+        value={edgeT('out')}
+        allowNone
+        defaultDur={defaultDur}
+        onChange={(type, d) => props.onEdge(clip.id, 'out', type, d)}
+      />
+    </div>
+  );
+}
+
+function TransitionFields(props: {
+  id: string;
+  label: string;
+  value: Transition | undefined;
+  allowNone: boolean;
+  defaultDur: number;
+  onChange(type: TransitionType | null, duration: number): void;
+}) {
+  const { value: t, id } = props;
+  const dur = t?.duration ?? props.defaultDur;
+  return (
+    <>
       <label className="field">
-        <span>Transition in</span>
+        <span>{props.label}</span>
         <select
-          id="clip-transition"
+          id={`${id}-type`}
           value={t?.type ?? ''}
-          onChange={(e) => props.onTransition((e.target.value || null) as TransitionType | null, dur)}
+          onChange={(e) => props.onChange((e.target.value || null) as TransitionType | null, dur)}
         >
-          <option value="">None</option>
+          {props.allowNone && <option value="">None</option>}
           {TRANSITIONS.map((x) => (
             <option key={x} value={x}>
               {transitionName(x)}
@@ -702,15 +834,15 @@ function Inspector(props: {
         <label className="field">
           <span>Frames</span>
           <input
-            id="clip-transition-frames"
+            id={`${id}-frames`}
             type="number"
             min={2}
-            max={240}
+            max={600}
             value={t.duration}
-            onChange={(e) => props.onTransition(t.type, Math.max(2, Math.min(240, Number(e.target.value) || 2)))}
+            onChange={(e) => props.onChange(t.type, Math.max(2, Number(e.target.value) || 2))}
           />
         </label>
       )}
-    </div>
+    </>
   );
 }

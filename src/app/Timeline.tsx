@@ -7,10 +7,13 @@ import {
   useSyncExternalStore,
   type PointerEvent as RPointerEvent,
 } from 'react';
-import { transitionWindow } from '../core/compose.ts';
+import { outTransitionWindow, previousAdjacent, transitionWindow } from '../core/compose.ts';
 import {
   clipTrackKind,
   editPoints,
+  getTransition,
+  setEdgeTransition,
+  type TransitionRef,
   moveClips,
   snapFrame,
   totalFrames,
@@ -53,6 +56,8 @@ interface Props {
   onCommitPreview(): void;
   onTrackChange(id: string, patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden'>>): void;
   onRemoveTrack(id: string): void;
+  selectedTransition: TransitionRef | null;
+  onSelectTransition(ref: TransitionRef | null): void;
 }
 
 type DragMode = 'move' | 'trimStart' | 'trimEnd';
@@ -81,7 +86,7 @@ export function Timeline(props: Props) {
   const dragRef = useRef<Drag | null>(null);
   const tapRef = useRef<Tap | null>(null);
   /** When a clip last handled a pointer-up; the click that follows can land on the lane. */
-  const clipUpAt = useRef(0);
+  const clipUpAt = useRef({ t: 0, x: 0, y: 0 });
   const [snapLine, setSnapLine] = useState<number | null>(null);
   const [bladeHover, setBladeHover] = useState<number | null>(null);
   const [headW, setHeadW] = useState(120);
@@ -308,7 +313,7 @@ export function Timeline(props: Props) {
   };
 
   const onClipUp = (e: RPointerEvent<HTMLDivElement>, clip: Clip) => {
-    clipUpAt.current = performance.now();
+    clipUpAt.current = { t: performance.now(), x: e.clientX, y: e.clientY };
     const tap = tapRef.current;
     if (tap && tap.id === e.pointerId) {
       tapRef.current = null;
@@ -338,7 +343,9 @@ export function Timeline(props: Props) {
   };
 
   const onLaneClick = (e: React.MouseEvent) => {
-    if (performance.now() - clipUpAt.current < 500) return;
+    // The click that follows a clip tap can land on the lane; ignore that one only.
+    const u = clipUpAt.current;
+    if (performance.now() - u.t < 500 && Math.hypot(e.clientX - u.x, e.clientY - u.y) < TAP_PX) return;
     props.onSelect([]);
     props.onSeek(Math.round(frameFromClientX(e.clientX)));
   };
@@ -420,10 +427,34 @@ export function Timeline(props: Props) {
                   />
                 ))}
               {project.clips
-                .filter((c) => c.trackId === t.id && c.transitionIn)
-                .map((c) => (
-                  <TransitionView key={`tr-${c.id}`} clip={c} project={project} zoom={zoom} />
-                ))}
+                .filter((c) => c.trackId === t.id && (c.transitionIn || c.transitionOut))
+                .flatMap((c) =>
+                  (['in', 'out'] as const).map((edge) => (
+                    <TransitionView
+                      key={`tr-${c.id}-${edge}`}
+                      tref={{ clipId: c.id, edge }}
+                      project={project}
+                      zoom={zoom}
+                      selected={props.selectedTransition?.clipId === c.id && props.selectedTransition.edge === edge}
+                      passive={
+                        selected.has(c.id) ||
+                        (edge === 'in' && !!previousAdjacent(project, c) && selected.has(previousAdjacent(project, c)!.id))
+                      }
+                      onSelect={(ref) => props.onSelectTransition(ref)}
+                      onResize={(ref, d, commit) => {
+                        const ids = props.linked ? withLinked(base, [ref.clipId]) : [ref.clipId];
+                        let p = base;
+                        for (const id of ids) {
+                          const cur = getTransition(p, { clipId: id, edge: ref.edge });
+                          if (cur) p = setEdgeTransition(p, id, ref.edge, { ...cur, duration: d });
+                        }
+                        props.onPreview(p);
+                        if (commit) props.onCommitPreview();
+                      }}
+                      frameAt={(x) => frameFromClientX(x)}
+                    />
+                  )),
+                )}
             </div>
           </div>
         ))}
@@ -614,22 +645,93 @@ function TrimGhost({ clip, project, zoom }: { clip: Clip; project: Project; zoom
   );
 }
 
-function TransitionView({ clip, project, zoom }: { clip: Clip; project: Project; zoom: number }) {
-  const win = transitionWindow(project, clip);
-  if (!win || !clip.transitionIn) return null;
-  const t = clip.transitionIn.type;
+interface TransitionViewProps {
+  tref: TransitionRef;
+  project: Project;
+  zoom: number;
+  selected: boolean;
+  /** A neighboring clip is selected: let pointer events reach its trim handles. */
+  passive: boolean;
+  onSelect(ref: TransitionRef): void;
+  /** New duration in frames while dragging an edge; `commit` on release. */
+  onResize(ref: TransitionRef, duration: number, commit: boolean): void;
+  frameAt(clientX: number): number;
+}
+
+/**
+ * A transition box drawn to scale. Select it to edit it in the inspector, and
+ * drag its edges to change its length. A cut transition stays centered on the
+ * cut, so dragging either edge grows or shrinks both sides.
+ */
+function TransitionView({ tref, project, zoom, selected, passive, onSelect, onResize, frameAt }: TransitionViewProps) {
+  const clip = project.clips.find((c) => c.id === tref.clipId)!;
+  const t = tref.edge === 'in' ? clip.transitionIn : clip.transitionOut;
+  const win = tref.edge === 'in' ? transitionWindow(project, clip) : outTransitionWindow(project, clip);
+  const drag = useRef<{ id: number; side: 'l' | 'r'; last: number } | null>(null);
+  if (!win || !t) return null;
+  const cut = tref.edge === 'in' && previousAdjacent(project, clip) !== undefined;
+  const label = transitionLabel(t.type, cut ? 'cut' : tref.edge);
   const w = Math.max(8, (win.end - win.start) * zoom);
+  // Which edges can be dragged.
+  const left = cut || tref.edge === 'out';
+  const right = cut || tref.edge === 'in';
+
+  const durationFor = (clientX: number): number => {
+    const f = Math.round(frameAt(clientX));
+    if (cut) return 2 * Math.abs(f - clip.start);
+    if (tref.edge === 'in') return f - clip.start;
+    return clipEnd(clip) - f;
+  };
+
+  const onDown = (e: RPointerEvent<HTMLSpanElement>) => {
+    e.stopPropagation();
+    const side = (e.target as HTMLElement).dataset.side as 'l' | 'r' | undefined;
+    if (!side || !selected) {
+      onSelect(tref);
+      return;
+    }
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current = { id: e.pointerId, side, last: t.duration };
+  };
+  const onMove = (e: RPointerEvent<HTMLSpanElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    d.last = Math.max(2, durationFor(e.clientX));
+    onResize(tref, d.last, false);
+  };
+  const onUp = (e: RPointerEvent<HTMLSpanElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    drag.current = null;
+    onResize(tref, d.last, true);
+  };
+
   return (
     <span
-      className={`tl-trans t-${t}`}
+      className={`tl-trans t-${t.type}${selected ? ' selected' : ''}${passive && !selected ? ' passive' : ''}`}
       style={{ transform: `translateX(${win.start * zoom}px)`, width: w }}
-      title={transitionName(t)}
+      title={`${label} · ${t.duration} frames`}
+      data-testid="transition"
+      data-edge={tref.edge}
+      onPointerDown={onDown}
+      onPointerMove={onMove}
+      onPointerUp={onUp}
+      onPointerCancel={() => (drag.current = null)}
+      onClick={(e) => e.stopPropagation()}
     >
-      {w >= 76 && <span>{transitionName(t)}</span>}
+      {w >= 76 && <span className="tl-trans-label">{label}</span>}
+      {selected && left && <span className="tl-trans-handle l" data-side="l" />}
+      {selected && right && <span className="tl-trans-handle r" data-side="r" />}
     </span>
   );
 }
 
 export function transitionName(t: string): string {
   return t === 'dissolve' ? 'Cross Dissolve' : t === 'dipBlack' ? 'Dip to Black' : 'Dip to White';
+}
+
+/** Name for a transition at a cut, or a fade at a clip's free start or end. */
+export function transitionLabel(t: string, where: 'cut' | 'in' | 'out'): string {
+  if (t !== 'dissolve' || where === 'cut') return transitionName(t);
+  return where === 'in' ? 'Fade In' : 'Fade Out';
 }

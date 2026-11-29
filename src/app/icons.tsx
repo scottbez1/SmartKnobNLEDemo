@@ -27,6 +27,11 @@ const paths: Record<string, string> = {
   close: 'M6 6l12 12M18 6 6 18',
   sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
   folder: 'M3 6h6l2 2h10v11H3z',
+  transition: 'M4 5l8 7-8 7zM20 5l-8 7 8 7z',
+  rewind: 'M11 6 4 12l7 6zM20 6l-7 6 7 6z',
+  fastFwd: 'M13 6l7 6-7 6zM4 6l7 6-7 6z',
+  frameBack: 'M8 6v12M18 7l-7 5 7 5z',
+  frameFwd: 'M16 6v12M6 7l7 5-7 5z',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   pointer: 'M5 3l14 8-6 1.5L10 19z',
   blade: 'M4 20 15 9M14 4l6 6-5 5-6-6zM4 20l2-5 3 3z',
@@ -34,7 +39,7 @@ const paths: Record<string, string> = {
 };
 
 export function Icon({ name, size = 18 }: { name: keyof typeof paths | string; size?: number }) {
-  const filled = name === 'play' || name === 'pause';
+  const filled = ['play', 'pause', 'rewind', 'fastFwd'].includes(name);
   return (
     <svg
       width={size}

@@ -198,6 +198,12 @@ export class Player {
     }, SHUTTLE_TICK_MS);
   }
 
+  /** Stop and move exactly one frame (or `n` frames). */
+  step(n: number): void {
+    if (this.state.playing) this.pause();
+    this.seek(Math.round(this.state.frame) + n);
+  }
+
   /** J/L keys: each press plays faster in that direction (1×, 2×, 4×, 8×). */
   jog(dir: 1 | -1): void {
     const s = this.state.playing ? this.state.speed : 0;
