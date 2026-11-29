@@ -56,3 +56,22 @@ test('select a clip, then drag it on the timeline', async ({ page, isMobile }) =
   await page.keyboard.press('Control+z');
   await expect.poll(async () => Math.round((await clip.boundingBox())!.x)).toBe(Math.round(before.x));
 });
+
+test('edits are autosaved and restored after reload', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('save-state')).toHaveText(/Saved/);
+  await page.getByTitle('Add title at playhead (T)').click();
+  await expect(clips(page)).toHaveCount(8);
+  await expect(page.getByTestId('save-state')).toHaveText(/Saved/);
+  await page.reload();
+  await expect(clips(page)).toHaveCount(8);
+});
+
+test('New project can be undone', async ({ page, isMobile }) => {
+  await page.goto('/');
+  if (isMobile) await page.getByRole('button', { name: 'Media' }).click();
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(clips(page)).toHaveCount(0);
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await expect(clips(page)).toHaveCount(7);
+});

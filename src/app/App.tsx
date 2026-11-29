@@ -5,6 +5,7 @@ import {
   clipTrackKind,
   copyClips,
   deleteClips,
+  emptyProject,
   newId,
   pasteClips,
   removeTrack,
@@ -18,6 +19,7 @@ import type { Clip, MediaInfo, Project, TextClip, TransitionType } from '../core
 import { demoProject } from '../demo.ts';
 import { Player } from '../engine/player.ts';
 import { FileMedia, probeFile, SyntheticMedia } from '../media/sources.ts';
+import { loadSaved, requestPersistence, saveMediaBlob, saveProject } from '../persist/autosave.ts';
 import { editorReducer, initEditor } from './editorState.ts';
 import { Icon } from './icons.tsx';
 import { MediaBin } from './MediaBin.tsx';
@@ -45,6 +47,7 @@ export function App() {
   const clipboard = useRef<ClipboardData | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const timelineWrap = useRef<HTMLDivElement>(null);
+  const [saveState, setSaveState] = useState<'restoring' | 'saved' | 'saving' | 'off'>('restoring');
 
   // Keep a decoder handle for every media item.
   useEffect(() => {
@@ -65,7 +68,7 @@ export function App() {
 
   const flash = useCallback((msg: string) => {
     setStatus(msg);
-    window.setTimeout(() => setStatus((s) => (s === msg ? null : s)), 2200);
+    window.setTimeout(() => setStatus((s) => (s === msg ? null : s)), 3500);
   }, []);
 
   // Fit the whole timeline on first load and when a new project loads.
@@ -75,6 +78,44 @@ export function App() {
     setZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, (w - head - 24) / (totalFrames(p) * 1.05))));
   }, []);
   useEffect(() => fitZoom(committed), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Restore the autosaved project, if any.
+  useEffect(() => {
+    let cancelled = false;
+    loadSaved()
+      .then((r) => {
+        if (cancelled || !r) return;
+        for (const [id, blob] of r.blobs) blobs.current.set(id, blob);
+        dispatch({ type: 'load', project: r.project });
+        fitZoom(r.project);
+      })
+      .then(
+        () => !cancelled && setSaveState('saved'),
+        (e) => {
+          console.warn('Autosave unavailable', e);
+          if (!cancelled) setSaveState('off');
+        },
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [fitZoom]);
+
+  // Save the committed project shortly after each change.
+  useEffect(() => {
+    if (saveState === 'restoring' || saveState === 'off') return;
+    setSaveState('saving');
+    const t = window.setTimeout(() => {
+      saveProject(committed).then(
+        () => setSaveState('saved'),
+        (e) => {
+          console.warn('Autosave failed', e);
+          setSaveState('off');
+        },
+      );
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [committed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const playhead = pstate.frame;
   const selClips = useMemo(
@@ -161,6 +202,11 @@ export function App() {
         if (!info.hasVideo && !info.hasAudio) throw new Error('No playable video or audio track');
         blobs.current.set(id, file);
         player.media.set(id, new FileMedia(info, file));
+        requestPersistence();
+        await saveMediaBlob(id, file).catch((e) => {
+          console.warn('Could not save media for autosave', e);
+          flash(`${file.name} won't be kept after reload (browser storage is full or unavailable)`);
+        });
         apply((p) => ({ ...p, media: { ...p.media, [id]: info } }));
       } catch (e) {
         flash(`Couldn't import ${file.name}: ${(e as Error).message}`);
@@ -170,13 +216,14 @@ export function App() {
     }
   };
 
-  const loadDemo = () => {
+  // Replacing the project is undoable, so no confirmation step is needed.
+  const loadProject = (p: Project, what: string) => {
     player.pause();
-    const p = demoProject();
-    dispatch({ type: 'load', project: p });
+    apply(() => p, []);
     player.seek(0);
     fitZoom(p);
     setBinOpen(false);
+    flash(`${what}. Undo to get your previous project back.`);
   };
 
   const zoomBy = (k: number) => setZoom((z) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z * k)));
@@ -244,6 +291,15 @@ export function App() {
           <span className="meta">
             {committed.width}×{committed.height} · {committed.fps} fps
           </span>
+          <span className={`save-state ${saveState}`} data-testid="save-state">
+            {saveState === 'restoring'
+              ? 'Restoring…'
+              : saveState === 'saving'
+                ? 'Saving…'
+                : saveState === 'saved'
+                  ? 'Saved in this browser'
+                  : 'Autosave off'}
+          </span>
         </div>
       </header>
 
@@ -254,7 +310,8 @@ export function App() {
           importing={importing}
           onImport={onImport}
           onAdd={addMediaAtPlayhead}
-          onLoadDemo={loadDemo}
+          onLoadDemo={() => loadProject(demoProject(), 'Loaded the demo project')}
+          onNew={() => loadProject(emptyProject(30, 1280, 720), 'Started a new project')}
         />
         <Viewer
           player={player}

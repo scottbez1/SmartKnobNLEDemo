@@ -10,9 +10,10 @@ interface Props {
   onImport(files: File[]): void;
   onAdd(m: MediaInfo): void;
   onLoadDemo(): void;
+  onNew(): void;
 }
 
-export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo }: Props) {
+export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, onNew }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <section className="bin" aria-label="Media">
@@ -24,6 +25,9 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo }:
           </button>
           <button className="btn ghost" onClick={onLoadDemo} title="Replace the project with the demo">
             <Icon name="sparkle" size={16} /> Demo
+          </button>
+          <button className="btn ghost" onClick={onNew} title="Start an empty project">
+            New
           </button>
         </div>
         <input
