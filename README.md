@@ -13,10 +13,23 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Cross dissolve and dip to black/white transitions
 - Real-time canvas preview with mixed audio
 - Frame-accurate export to MP4 or WebM, with audio (WebCodecs)
-- Autosave of the timeline and imported media in the browser
+- Multiple projects (open, create, rename, duplicate, delete), autosaved in the browser
 - SmartKnob with the three demo modes: press the knob to cycle **Scroll** (red), **Frames** (green) and **Speed** (blue)
 - A built-in 1080p 24 fps demo project with clips from Big Buck Bunny
 - Project settings for timeline size and frame rate (24, 25, 30, 50, 60 fps)
+
+## Where things are stored
+
+Everything stays in the browser, in IndexedDB (database `smartknob-nle`):
+
+- `projects`: one record per project (the timeline as JSON, with name and dates)
+- `media`: imported video and audio files as blobs, shared by all projects; a file is deleted when no project uses it
+- `meta`: which project was open last
+
+Demo clips are loaded from the site and not stored. Browsers give each site a
+share of free disk (often several GB; the Projects dialog shows the current
+usage and limit). Clearing site data deletes projects, and Safari on iPhone and
+iPad may clear a site's data after 7 days without a visit.
 
 ## Keyboard
 

@@ -10,11 +10,9 @@ interface Props {
   importing: number;
   onImport(files: File[]): void;
   onAdd(m: MediaInfo): void;
-  onLoadDemo(): void;
-  onNew(): void;
 }
 
-export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, onNew }: Props) {
+export function MediaBin({ media, fps, importing, onImport, onAdd }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   useSyncExternalStore(visuals.subscribe, visuals.getVersion);
   const credits = [
@@ -27,12 +25,6 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, o
         <div className="bin-actions">
           <button className="chip" onClick={() => inputRef.current?.click()} title="Import video or audio files">
             <Icon name="upload" size={14} /> Import
-          </button>
-          <button className="chip" onClick={onLoadDemo} title="Replace the project with the demo">
-            Demo
-          </button>
-          <button className="chip" onClick={onNew} title="Start an empty project">
-            New
           </button>
         </div>
         <input
@@ -55,7 +47,7 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, o
         </p>
       )}
       {media.length === 0 && importing === 0 && (
-        <p className="bin-note">Import MP4, WebM or audio files, or load the demo project.</p>
+        <p className="bin-note">Import MP4, WebM or audio files. They're kept in this browser.</p>
       )}
       <ul className="bin-grid">
         {media.map((m) => {

@@ -1275,3 +1275,102 @@ button:disabled {
     animation: none !important;
   }
 }
+
+/* ---------- projects ---------- */
+.project-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 26px;
+  margin-left: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+}
+.project-btn:hover {
+  border-color: var(--faint);
+}
+.project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.projects {
+  width: min(620px, calc(100% - 32px));
+}
+.projects-new {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.project-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+}
+.project-row.current {
+  border-color: var(--accent);
+}
+.project-main {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.project-title {
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.project-title:hover,
+.project-title:focus {
+  border-color: var(--line);
+  background: var(--panel);
+}
+.project-meta {
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.project-actions {
+  display: flex;
+  gap: 4px;
+}
+.chip.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+@media (max-width: 720px) {
+  .project-btn {
+    max-width: 150px;
+    margin-left: 0;
+  }
+}

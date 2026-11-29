@@ -38,7 +38,21 @@ import { shortDuration, timecode } from './format.ts';
 import { demoProject } from '../demo.ts';
 import { Player } from '../engine/player.ts';
 import { FileMedia, probeFile, SyntheticMedia } from '../media/sources.ts';
-import { loadSaved, requestPersistence, saveMediaBlob, saveProject } from '../persist/autosave.ts';
+import {
+  createProject,
+  deleteProject,
+  duplicateProject,
+  getLastOpen,
+  listProjects,
+  openProject,
+  renameProject,
+  requestPersistence,
+  saveMediaBlob,
+  saveProject,
+  setLastOpen,
+  type Restored,
+} from '../persist/autosave.ts';
+import { ProjectsDialog } from './ProjectsDialog.tsx';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
@@ -50,6 +64,7 @@ import { Timeline, transitionLabel, transitionName, type Tool } from './Timeline
 import { Viewer } from './Viewer.tsx';
 
 const ZOOM_MIN = 0.05;
+const DEMO_NAME = 'Big Buck Bunny demo';
 const ZOOM_MAX = 40;
 
 export function App() {
@@ -75,6 +90,11 @@ export function App() {
   const [exporting, setExporting] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [saveState, setSaveState] = useState<'restoring' | 'saved' | 'saving' | 'off'>('restoring');
+  const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectName, setProjectName] = useState(DEMO_NAME);
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const current = useRef({ id: projectId, name: projectName, project: committed });
+  current.current = { id: projectId, name: projectName, project: committed };
 
   // Keep a decoder handle for every media item.
   const [loadingMedia, setLoadingMedia] = useState(0);
@@ -136,23 +156,36 @@ export function App() {
   }, []);
   useEffect(() => fitZoom(committed), []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Restore the autosaved project, if any.
+  // Open the last project (or the most recent one); first visit starts with the demo.
   useEffect(() => {
     let cancelled = false;
-    loadSaved()
-      .then((r) => {
-        if (cancelled || !r) return;
+    (async () => {
+      const last = await getLastOpen();
+      let r = last ? await openProject(last) : null;
+      if (!r) {
+        const recent = (await listProjects())[0];
+        if (recent) r = await openProject(recent.id);
+      }
+      if (cancelled) return;
+      if (r) {
         for (const [id, blob] of r.blobs) blobs.current.set(id, blob);
         dispatch({ type: 'load', project: r.project });
         fitZoom(r.project);
-      })
-      .then(
-        () => !cancelled && setSaveState('saved'),
-        (e) => {
-          console.warn('Autosave unavailable', e);
-          if (!cancelled) setSaveState('off');
-        },
-      );
+      } else {
+        const id = await createProject(DEMO_NAME, current.current.project);
+        r = { id, name: DEMO_NAME, project: current.current.project, blobs: new Map() };
+      }
+      if (cancelled) return;
+      setProjectId(r.id);
+      setProjectName(r.name);
+      await setLastOpen(r.id);
+    })().then(
+      () => !cancelled && setSaveState('saved'),
+      (e) => {
+        console.warn('Autosave unavailable', e);
+        if (!cancelled) setSaveState('off');
+      },
+    );
     return () => {
       cancelled = true;
     };
@@ -160,10 +193,10 @@ export function App() {
 
   // Save the committed project shortly after each change.
   useEffect(() => {
-    if (saveState === 'restoring' || saveState === 'off') return;
+    if (saveState === 'restoring' || saveState === 'off' || !projectId) return;
     setSaveState('saving');
     const t = window.setTimeout(() => {
-      saveProject(committed).then(
+      saveProject(projectId, projectName, committed).then(
         () => setSaveState('saved'),
         (e) => {
           console.warn('Autosave failed', e);
@@ -172,7 +205,66 @@ export function App() {
       );
     }, 400);
     return () => window.clearTimeout(t);
-  }, [committed]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [committed, projectId, projectName]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // -- projects -------------------------------------------------------------
+
+  /** Save the open project now (before switching away from it). */
+  const flushSave = async () => {
+    const c = current.current;
+    if (c.id && saveState !== 'off') await saveProject(c.id, c.name, c.project).catch(() => undefined);
+  };
+
+  const switchTo = async (r: Restored) => {
+    player.pause();
+    for (const [id, blob] of r.blobs) blobs.current.set(id, blob);
+    dispatch({ type: 'load', project: r.project });
+    setTransSel(null);
+    setProjectId(r.id);
+    setProjectName(r.name);
+    await setLastOpen(r.id).catch(() => undefined);
+    player.seek(0);
+    fitZoom(r.project);
+    setBinOpen(false);
+  };
+
+  const projectActions = {
+    async create(kind: 'empty' | 'demo') {
+      await flushSave();
+      const project = kind === 'demo' ? demoProject() : emptyProject(30, 1920, 1080);
+      const name = kind === 'demo' ? DEMO_NAME : 'Untitled project';
+      if (saveState === 'off') return switchTo({ id: 'unsaved', name, project, blobs: new Map() });
+      const id = await createProject(name, project);
+      await switchTo({ id, name, project, blobs: new Map() });
+      flash(`Created “${name}”`);
+    },
+    async open(id: string) {
+      if (id === projectId) return;
+      await flushSave();
+      const r = await openProject(id);
+      if (r) await switchTo(r);
+      else flash("Couldn't open that project");
+    },
+    async duplicate(id: string, name: string) {
+      await flushSave();
+      await duplicateProject(id, `${name} copy`);
+    },
+    async rename(id: string, name: string) {
+      const n = name.trim() || 'Untitled project';
+      if (id === projectId) setProjectName(n);
+      else await renameProject(id, n);
+    },
+    async remove(id: string) {
+      // Don't let a pending save bring the deleted project back.
+      if (id === projectId) current.current = { ...current.current, id: null };
+      await deleteProject(id);
+      if (id !== projectId) return;
+      const next = (await listProjects())[0];
+      const r = next ? await openProject(next.id) : null;
+      if (r) await switchTo(r);
+      else await projectActions.create('empty');
+    },
+  };
 
   const playhead = pstate.frame;
   const selClips = useMemo(
@@ -332,16 +424,6 @@ export function App() {
     }
   };
 
-  // Replacing the project is undoable, so no confirmation step is needed.
-  const loadProject = (p: Project, what: string) => {
-    player.pause();
-    apply(() => p, []);
-    player.seek(0);
-    fitZoom(p);
-    setBinOpen(false);
-    flash(`${what}. Undo to get your previous project back.`);
-  };
-
   // -- SmartKnob ------------------------------------------------------------
 
   const editFrames = useMemo(() => editPoints(committed), [committed]);
@@ -440,6 +522,16 @@ export function App() {
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
           <span className="brand-name">SmartKnob NLE</span>
+          <button
+            className="project-btn"
+            onClick={() => setProjectsOpen(true)}
+            title="Projects: open, create, rename or delete"
+            data-testid="projects-open"
+          >
+            <Icon name="folder" size={14} />
+            <span className="project-name">{projectName}</span>
+            <span aria-hidden="true">▾</span>
+          </button>
         </div>
         <div className="topbar-right">
           <span className={`save-state ${saveState}`} data-testid="save-state">
@@ -473,8 +565,6 @@ export function App() {
           importing={importing + loadingMedia}
           onImport={onImport}
           onAdd={addMediaAtPlayhead}
-          onLoadDemo={() => loadProject(demoProject(), 'Loaded the demo project')}
-          onNew={() => loadProject(emptyProject(30, 1280, 720), 'Started a new project')}
         />
         <Viewer
           player={player}
@@ -651,6 +741,26 @@ export function App() {
             player.seek(Math.round(playhead * k));
             if (k !== 1) setZoom((z) => z / k);
           }}
+        />
+      )}
+
+      {projectsOpen && (
+        <ProjectsDialog
+          currentId={projectId}
+          currentName={projectName}
+          onClose={() => setProjectsOpen(false)}
+          onCreate={async (kind) => {
+            await projectActions.create(kind);
+            setProjectsOpen(false);
+          }}
+          onOpen={async (id) => {
+            await projectActions.open(id);
+            setProjectsOpen(false);
+          }}
+          onDuplicate={projectActions.duplicate}
+          onRename={projectActions.rename}
+          onDelete={projectActions.remove}
+          flushSave={flushSave}
         />
       )}
 

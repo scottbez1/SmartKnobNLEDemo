@@ -70,13 +70,81 @@ test('edits are autosaved and restored after reload', async ({ page }) => {
   await expect(clips(page)).toHaveCount(DEMO_CLIPS + 1);
 });
 
-test('New project can be undone', async ({ page, isMobile }) => {
+test('multiple projects: create, rename, switch, survive reload, delete', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every viewport');
   await page.goto('/');
-  if (isMobile) await page.getByRole('button', { name: 'Media' }).click();
-  await page.getByRole('button', { name: 'New', exact: true }).click();
-  await expect(clips(page)).toHaveCount(0);
-  await page.getByTitle('Undo (Ctrl+Z)').click();
   await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await expect(page.getByTestId('projects-open')).toContainText('Big Buck Bunny demo');
+
+  // New empty project, give it a title clip and a name.
+  await page.getByTestId('projects-open').click();
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await expect(clips(page)).toHaveCount(0);
+  await expect(page.getByTestId('projects-open')).toContainText('Untitled project');
+  await page.getByTitle('Add title at playhead (T)').click();
+  await expect(clips(page)).toHaveCount(1);
+  await page.getByTestId('projects-open').click();
+  const rows = page.getByTestId('project-row');
+  await expect(rows).toHaveCount(2);
+  const name = rows.filter({ hasText: 'Open now' }).getByLabel('Project name');
+  await name.fill('Second cut');
+  await name.press('Enter');
+  await expect(page.getByTestId('projects-open')).toContainText('Second cut');
+
+  // Switch back to the demo; its edits are intact.
+  await rows.filter({ hasNotText: 'Open now' }).getByRole('button', { name: 'Open' }).click();
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+
+  // Reload reopens the last project; the other one is still listed.
+  await expect(page.getByTestId('save-state')).toHaveText(/Saved/);
+  await page.reload();
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await page.getByTestId('projects-open').click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: '1 clip ·' })).toHaveCount(1);
+
+  // Delete it (two steps).
+  const target = rows.filter({ hasText: '1 clip ·' });
+  await target.getByRole('button', { name: 'Delete' }).click();
+  await target.getByTestId('confirm-delete').click();
+  await expect(rows).toHaveCount(1);
+});
+
+test('a project saved before projects existed is kept', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every viewport');
+  // Write an old-style save on this origin before the app opens its database.
+  await page.goto('/demo/CREDITS.txt');
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('smartknob-nle', 1);
+        req.onupgradeneeded = () => {
+          req.result.createObjectStore('projects');
+          req.result.createObjectStore('media');
+        };
+        req.onsuccess = () => {
+          const t = req.result.transaction('projects', 'readwrite');
+          t.objectStore('projects').put(
+            {
+              format: 1,
+              savedAt: Date.now(),
+              project: {
+                fps: 30, width: 1280, height: 720, media: {},
+                tracks: [{ id: 'v', kind: 'video', name: 'V1', muted: false, solo: false, hidden: false }],
+                clips: [{ id: 't', kind: 'text', text: 'Old save', trackId: 'v', start: 0, duration: 60 }],
+              },
+            },
+            'current',
+          );
+          t.oncomplete = () => (req.result.close(), resolve());
+          t.onerror = () => reject(t.error);
+        };
+        req.onerror = () => reject(req.error);
+      }),
+  );
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(1);
+  await expect(page.getByTestId('projects-open')).toContainText('My project');
 });
 
 for (const format of ['webm', 'mp4'] as const) {
