@@ -45,6 +45,8 @@ export function Timeline(props: Props) {
   const { project, base, selection, zoom, playhead, playing, snapping } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
+  /** A touch that started on an unselected clip; a tap (no movement) selects it. */
+  const tapRef = useRef<{ id: number; x: number; y: number; clipId: string } | null>(null);
   const [snapLine, setSnapLine] = useState<number | null>(null);
   const [headW, setHeadW] = useState(88);
 
@@ -98,8 +100,12 @@ export function Timeline(props: Props) {
   const onClipDown = (e: RPointerEvent<HTMLDivElement>, clip: Clip) => {
     if (e.button !== 0) return;
     const isSel = selected.has(clip.id);
-    // On touch, an unselected clip lets the timeline scroll; tap selects first.
-    if (e.pointerType === 'touch' && !isSel) return;
+    // On touch, an unselected clip lets the timeline scroll; a tap selects it first.
+    if (e.pointerType !== 'mouse' && !isSel) {
+      tapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, clipId: clip.id };
+      e.stopPropagation();
+      return;
+    }
     e.stopPropagation();
     const target = e.target as HTMLElement;
     const handle = target.dataset.handle as DragMode | undefined;
@@ -162,6 +168,12 @@ export function Timeline(props: Props) {
   };
 
   const onClipUp = (e: RPointerEvent<HTMLDivElement>, clip: Clip) => {
+    const tap = tapRef.current;
+    if (tap && tap.id === e.pointerId) {
+      tapRef.current = null;
+      if (tap.clipId === clip.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) props.onSelect([clip.id]);
+      return;
+    }
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     dragRef.current = null;
@@ -176,19 +188,15 @@ export function Timeline(props: Props) {
   };
 
   const onClipCancel = () => {
+    tapRef.current = null; // the browser took the touch for scrolling
     if (!dragRef.current) return;
     dragRef.current = null;
     setSnapLine(null);
     props.onPreview(null);
   };
 
-  // Touch tap on an unselected clip selects it (pointerdown was ignored).
-  const onClipClick = (e: React.MouseEvent, clip: Clip) => {
-    e.stopPropagation();
-    if (!selected.has(clip.id) && (e.nativeEvent as PointerEvent).pointerType === 'touch') {
-      props.onSelect([clip.id]);
-    }
-  };
+  // Clicks on clips are handled by the pointer handlers; keep them off the lane.
+  const onClipClick = (e: React.MouseEvent) => e.stopPropagation();
 
   const onLaneClick = (e: React.MouseEvent) => {
     props.onSelect([]);
@@ -284,7 +292,7 @@ export function Timeline(props: Props) {
                     onPointerUp={(e) => onClipUp(e, c)}
                     onPointerCancel={onClipCancel}
                     onLostPointerCapture={onClipCancel}
-                    onClick={(e) => onClipClick(e, c)}
+                    onClick={onClipClick}
                   />
                 ))}
             </div>

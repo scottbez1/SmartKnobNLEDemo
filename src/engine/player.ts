@@ -26,7 +26,9 @@ export class Player {
 
   private audioCtx: AudioContext | null = null;
   private scheduled: Scheduled | null = null;
-  private clockStart = 0; // audioCtx time (or performance time / 1000) when playback started
+  private clockStart = 0; // clock time when playback (re)started
+  /** Which clock playback follows. Fixed per play so the time base never jumps. */
+  private clockSource: 'audio' | 'perf' = 'perf';
   private frameStart = 0;
   private raf = 0;
   private shuttle: ReturnType<typeof setInterval> | null = null;
@@ -127,13 +129,14 @@ export class Player {
     let from = this.frame;
     if (from >= totalFrames(this.project) - 1) from = 0;
     this.frameStart = from;
+    this.clockSource = this.audioCtx?.state === 'running' ? 'audio' : 'perf';
     this.clockStart = this.clock();
     this.set({ playing: true, speed: 1, frame: from });
     this.restartAudio();
     cancelAnimationFrame(this.raf);
     const tick = () => {
       if (!this.state.playing || this.state.speed !== 1) return;
-      const f = this.frameStart + (this.clock() - this.clockStart) * this.project.fps;
+      const f = Math.max(0, this.frameStart + (this.clock() - this.clockStart) * this.project.fps);
       const end = totalFrames(this.project) - 1;
       if (f >= end) {
         this.set({ frame: end });
@@ -198,21 +201,33 @@ export class Player {
         this.audioCtx = null;
       }
     }
-    void this.audioCtx?.resume();
+    const ctx = this.audioCtx;
+    if (ctx && ctx.state !== 'running') {
+      // Resuming is async (notably on iOS). Once audio runs, move playback onto
+      // the audio clock from wherever the playhead is now.
+      ctx
+        .resume()
+        .then(() => {
+          if (!this.state.playing || this.state.speed !== 1 || this.clockSource === 'audio') return;
+          this.frameStart = this.state.frame;
+          this.clockSource = 'audio';
+          this.clockStart = ctx.currentTime;
+          this.restartAudio();
+        })
+        .catch(() => undefined);
+    }
   }
 
   private clock(): number {
-    return this.audioCtx && this.audioCtx.state === 'running'
-      ? this.audioCtx.currentTime
-      : performance.now() / 1000;
+    return this.clockSource === 'audio' && this.audioCtx ? this.audioCtx.currentTime : performance.now() / 1000;
   }
 
   private restartAudio(): void {
     this.scheduled?.stop();
     this.scheduled = null;
     const ctx = this.audioCtx;
-    if (!ctx || ctx.state !== 'running') return;
-    const nowFrame = this.frameStart + (this.clock() - this.clockStart) * this.project.fps;
+    if (!ctx || ctx.state !== 'running' || this.clockSource !== 'audio') return;
+    const nowFrame = Math.max(0, this.frameStart + (this.clock() - this.clockStart) * this.project.fps);
     const lead = 0.03;
     // Re-anchor the clock so video follows the audio schedule exactly.
     this.frameStart = nowFrame;

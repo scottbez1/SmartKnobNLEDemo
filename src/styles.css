@@ -98,6 +98,7 @@ select {
 }
 button {
   cursor: pointer;
+  touch-action: manipulation;
 }
 button:disabled {
   cursor: default;
@@ -488,6 +489,9 @@ button:disabled {
   background: var(--bg);
 }
 .timeline {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
   height: 100%;
   overflow: auto;
   position: relative;
@@ -972,6 +976,13 @@ button:disabled {
   }
   .tl-flags {
     flex-wrap: wrap;
+  }
+}
+
+/* Bigger trim handles for fingers. */
+@media (pointer: coarse) {
+  .clip-handle {
+    width: 22px;
   }
 }
 
