@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 const clips = (page: Page) => page.getByTestId('clip');
 const timecode = (page: Page) => page.getByTestId('timecode');
-const DEMO_CLIPS = 8; // six Big Buck Bunny clips and two titles
+const DEMO_CLIPS = 14; // six Big Buck Bunny clips with linked audio, and two titles
 
 test('demo project loads and renders a frame', async ({ page }) => {
   await page.goto('/');
@@ -118,4 +118,67 @@ test('project settings change frame rate and keep clips in time', async ({ page,
   await expect(page.locator('.tc-total')).toHaveText('00:00:27:15');
   await page.getByTitle('Undo (Ctrl+Z)').click();
   await expect(page.getByTestId('settings-open')).toHaveText('1920×1080 · 24 fps');
+});
+
+test.describe('pro editing', () => {
+  test.skip(({ isMobile }) => isMobile, 'keyboard and mouse');
+
+  test('blade tool cuts the clip and its linked audio', async ({ page }) => {
+    await page.goto('/');
+    await page.getByTestId('tool-blade').click();
+    const clip = page.locator('[data-track="V1"] [data-testid="clip"]').first();
+    const b = (await clip.boundingBox())!;
+    await clip.click({ position: { x: b.width * 0.5, y: b.height / 2 } });
+    // One video and one audio clip were cut in two.
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS + 2);
+    await page.keyboard.press('a');
+    await expect(page.getByTestId('tool-select')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('dragging a video clip moves its linked audio; inspector shows the clip', async ({ page }) => {
+    await page.goto('/');
+    const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(2);
+    const vid = await v.getAttribute('data-clip-id');
+    const a = page.locator('[data-track="A1"] [data-testid="clip"]').nth(2);
+    const aid = await a.getAttribute('data-clip-id');
+    const video = page.locator(`[data-clip-id="${vid}"]`);
+    const audio = page.locator(`[data-clip-id="${aid}"]`);
+    const vb = (await video.boundingBox())!;
+    const ab = (await audio.boundingBox())!;
+    await video.click({ position: { x: vb.width / 2, y: vb.height / 2 } });
+    await expect(audio).toHaveClass(/selected/);
+    await expect(page.locator('.insp-title')).toHaveText('Butterfly.mp4');
+    // Drag right (snapping off so the move is exact).
+    await page.keyboard.press('n');
+    await page.mouse.move(vb.x + vb.width / 2, vb.y + vb.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(vb.x + vb.width / 2 + 120, vb.y + vb.height / 2, { steps: 8 });
+    await page.mouse.up();
+    const vb2 = (await video.boundingBox())!;
+    const ab2 = (await audio.boundingBox())!;
+    expect(vb2.x - vb.x).toBeGreaterThan(100);
+    expect(Math.round(ab2.x - ab.x)).toBe(Math.round(vb2.x - vb.x));
+
+    // With linked selection off, only the picture moves.
+    await page.getByTestId('tool-linked').click();
+    await page.keyboard.press('Control+z');
+    await video.click({ position: { x: 20, y: vb.height / 2 } });
+    await expect(audio).not.toHaveClass(/selected/);
+  });
+
+  test('up/down jump between edit points; J/K/L shuttle', async ({ page }) => {
+    await page.goto('/');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    await expect(timecode(page)).toHaveText('00:00:00:18'); // title starts
+    await page.keyboard.press('ArrowDown');
+    await expect(timecode(page)).toHaveText('00:00:03:18'); // title ends
+    await page.keyboard.press('ArrowUp');
+    await expect(timecode(page)).toHaveText('00:00:00:18');
+    await page.keyboard.press('l');
+    await page.keyboard.press('l');
+    await expect(page.locator('.viewer-speed')).toHaveText(/2×/);
+    await page.keyboard.press('k');
+    await expect(page.locator('.viewer-speed')).toHaveCount(0);
+  });
 });

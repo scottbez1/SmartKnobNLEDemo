@@ -7,7 +7,9 @@ A browser-based video editor (non-linear editor) that you can drive with a
 ## Features
 
 - Any number of video and audio tracks, with mute, solo and hide
-- Move (including across tracks), trim, razor split, delete, copy/paste, snapping, undo/redo
+- Picture and sound placed as linked clips that edit together (linked selection can be turned off)
+- Selection and Blade tools; move (including across tracks), trim, split, delete, copy/paste, snapping, undo/redo
+- Filmstrip thumbnails on video clips, waveforms on audio clips, stereo level meters
 - Cross dissolve and dip to black/white transitions
 - Real-time canvas preview with mixed audio
 - Frame-accurate export to MP4 or WebM, with audio (WebCodecs)
@@ -15,6 +17,25 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - SmartKnob with the three demo modes: press the knob to cycle **Scroll** (red), **Frames** (green) and **Speed** (blue)
 - A built-in 1080p 24 fps demo project with clips from Big Buck Bunny
 - Project settings for timeline size and frame rate (24, 25, 30, 50, 60 fps)
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| Space | Play / stop |
+| J / K / L | Play reverse / stop / play forward (press again for 2×, 4×, 8×) |
+| ← / → | Previous / next frame |
+| ↑ / ↓ | Previous / next edit point |
+| Home / End | Timeline start / end |
+| A / B | Selection tool / Blade tool |
+| Ctrl+B or S | Split at the playhead |
+| N | Snapping on/off |
+| Ctrl+Shift+L | Linked selection on/off |
+| T | Add a title |
+| Delete | Delete selected clips |
+| Ctrl+C / Ctrl+V | Copy / paste at the playhead |
+| Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
+| - / = | Zoom out / in |
 
 ## Running it
 

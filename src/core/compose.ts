@@ -1,7 +1,7 @@
 // Pure description of what each track shows / plays at a given frame.
 
 import { clipEnd, type Clip, type Project, type Track } from './types.ts';
-import { isTrackAudible } from './timeline.ts';
+import { clipStreams, isTrackAudible } from './timeline.ts';
 
 export interface Layer {
   clip: Clip;
@@ -109,8 +109,7 @@ export function audioSegments(p: Project): AudioSegment[] {
     if (!isTrackAudible(p, t)) continue;
     for (const c of p.clips) {
       if (c.trackId !== t.id || c.kind !== 'media') continue;
-      const m = p.media[c.mediaId];
-      if (!m?.hasAudio) continue;
+      if (!clipStreams(p, c).audio) continue;
       const next = p.clips.find((o) => o.trackId === t.id && o.start === clipEnd(c) && o.transitionIn);
       const fadeIn = c.transitionIn ? Math.ceil(c.transitionIn.duration / 2) : 0;
       const fadeOut = next?.transitionIn ? Math.floor(next.transitionIn.duration / 2) : 0;

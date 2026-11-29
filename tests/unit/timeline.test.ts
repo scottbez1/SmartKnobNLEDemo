@@ -185,3 +185,43 @@ test('changeFrameRate keeps clips in place in time and adjacent', async () => {
   const r = changeFrameRate(q, 30);
   assert.deepEqual([byId(r, 'b').start, byId(r, 'b').duration], [45, 60]);
 });
+
+test('linked video/audio pairs move, trim, split and paste together', async () => {
+  const t = await import('../../src/core/timeline.ts');
+  const c = await import('../../src/core/compose.ts');
+  let { p, v1, a1 } = setup();
+  const [v, a] = t.clipsForMedia(p.media.vid, 10, v1, a1, 0, 100);
+  assert.equal(v.linkId, a.linkId);
+  p = t.addClip(t.addClip(p, v), a);
+  assert.equal(t.clipTrackKind(p, a), 'audio');
+  assert.deepEqual(t.clipStreams(p, v), { video: true, audio: false });
+  assert.deepEqual(t.withLinked(p, [v.id]).sort(), [v.id, a.id].sort());
+  // Only the linked audio clip makes sound.
+  assert.deepEqual(c.audioSegments(p).map((s) => s.clip.id), [a.id]);
+
+  // Vertical move of the video only changes video tracks.
+  p = t.addTrack(p, 'video');
+  p = t.moveClips(p, [v.id, a.id], 5, -1, 'video');
+  assert.equal(byId(p, v.id).trackId, p.tracks[0].id);
+  assert.equal(byId(p, a.id).trackId, a1);
+  assert.equal(byId(p, a.id).start, 15);
+
+  // Linked trim keeps both edges together.
+  p = t.trimLinked(p, v.id, 'end', 80);
+  assert.equal(byId(p, v.id).start + byId(p, v.id).duration, 80);
+  assert.equal(byId(p, a.id).start + byId(p, a.id).duration, 80);
+
+  // Split keeps each half linked to its partner only.
+  p = t.splitAt(p, 40, (x) => t.withLinked(p, [v.id]).includes(x.id));
+  const rights = p.clips.filter((x) => x.start === 40);
+  assert.equal(rights.length, 2);
+  assert.equal(rights[0].linkId, rights[1].linkId);
+  assert.notEqual(rights[0].linkId, byId(p, v.id).linkId);
+
+  // Paste gets a fresh link id.
+  const cb = t.copyClips(p, [v.id, a.id])!;
+  const r = t.pasteClips(p, cb, 200);
+  const pasted = r.ids.map((id) => byId(r.project, id));
+  assert.equal(pasted[0].linkId, pasted[1].linkId);
+  assert.notEqual(pasted[0].linkId, byId(p, v.id).linkId);
+});

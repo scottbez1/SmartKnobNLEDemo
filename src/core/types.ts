@@ -28,6 +28,8 @@ interface ClipBase {
   duration: number;
   /** Optional transition at the clip's in-point. */
   transitionIn?: Transition;
+  /** Clips sharing a link id (a video clip and its audio) edit together. */
+  linkId?: string;
 }
 
 export interface MediaClip extends ClipBase {
@@ -35,6 +37,11 @@ export interface MediaClip extends ClipBase {
   mediaId: string;
   /** Frame offset into the source media. */
   sourceIn: number;
+  /**
+   * Which part of the media this clip plays. Unset means everything the media
+   * has (older projects, where a video clip also carried its audio).
+   */
+  stream?: 'video' | 'audio';
 }
 
 export interface TextClip extends ClipBase {

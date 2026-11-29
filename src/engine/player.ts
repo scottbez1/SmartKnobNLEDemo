@@ -25,6 +25,10 @@ export class Player {
   private state: PlayerState = { frame: 0, playing: false, speed: 0 };
 
   private audioCtx: AudioContext | null = null;
+  /** Everything plays into this; the analysers feed the level meters. */
+  private master: GainNode | null = null;
+  private analysers: AnalyserNode[] = [];
+  private meterBuf = new Float32Array(1024);
   private scheduled: Scheduled | null = null;
   private clockStart = 0; // clock time when playback (re)started
   /** Which clock playback follows. Fixed per play so the time base never jumps. */
@@ -194,6 +198,27 @@ export class Player {
     }, SHUTTLE_TICK_MS);
   }
 
+  /** J/L keys: each press plays faster in that direction (1×, 2×, 4×, 8×). */
+  jog(dir: 1 | -1): void {
+    const s = this.state.playing ? this.state.speed : 0;
+    const next = dir > 0 ? (s >= 1 ? Math.min(s * 2, 8) : 1) : s <= -1 ? Math.max(s * 2, -8) : -1;
+    if (next === 1) this.play();
+    else this.setShuttle(next);
+  }
+
+  /** Current peak level per channel (0..1), for meters. */
+  levels(): [number, number] {
+    if (!this.audioCtx || !this.state.playing || this.state.speed !== 1) return [0, 0];
+    const out: [number, number] = [0, 0];
+    this.analysers.forEach((a, i) => {
+      a.getFloatTimeDomainData(this.meterBuf);
+      let m = 0;
+      for (const v of this.meterBuf) m = Math.max(m, Math.abs(v));
+      out[i] = m;
+    });
+    return out;
+  }
+
   private stopShuttle(): void {
     if (this.shuttle) clearInterval(this.shuttle);
     this.shuttle = null;
@@ -202,7 +227,21 @@ export class Player {
   private ensureAudioCtx(): void {
     if (!this.audioCtx) {
       try {
-        this.audioCtx = new AudioContext({ latencyHint: 'interactive' });
+        const ctx = new AudioContext({ latencyHint: 'interactive' });
+        const master = ctx.createGain();
+        master.channelCount = 2;
+        master.channelCountMode = 'explicit';
+        master.connect(ctx.destination);
+        const split = ctx.createChannelSplitter(2);
+        master.connect(split);
+        this.analysers = [0, 1].map((ch) => {
+          const a = ctx.createAnalyser();
+          a.fftSize = 1024;
+          split.connect(a, ch);
+          return a;
+        });
+        this.audioCtx = ctx;
+        this.master = master;
       } catch {
         this.audioCtx = null;
       }
@@ -238,7 +277,7 @@ export class Player {
     // Re-anchor the clock so video follows the audio schedule exactly.
     this.frameStart = nowFrame;
     this.clockStart = ctx.currentTime + lead;
-    this.scheduled = scheduleAudio(ctx, this.project, this.media, this.buffers, nowFrame, this.clockStart);
+    this.scheduled = scheduleAudio(ctx, this.project, this.media, this.buffers, nowFrame, this.clockStart, this.master ?? undefined);
   }
 
   // -- rendering -----------------------------------------------------------

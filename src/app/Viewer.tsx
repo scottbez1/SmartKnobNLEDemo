@@ -10,9 +10,13 @@ interface Props {
   totalFrames: number;
   width: number;
   height: number;
+  title: string;
+  /** Name of the clip under the playhead on the top-most visible video track. */
+  clipName: string | null;
+  onSettings(): void;
 }
 
-export function Viewer({ player, state, fps, totalFrames, width, height }: Props) {
+export function Viewer({ player, state, fps, totalFrames, width, height, title, clipName, onSettings }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -24,13 +28,35 @@ export function Viewer({ player, state, fps, totalFrames, width, height }: Props
   const shuttle = state.playing && state.speed !== 1;
 
   return (
-    <section className="viewer" aria-label="Preview">
-      <div
-        className="viewer-screen"
-        style={{ aspectRatio: `${width} / ${height}`, width: `min(100%, calc(var(--viewer-max-h) * ${width / height}))` }}
-      >
-        <canvas ref={canvasRef} width={width} height={height} data-testid="preview" />
-        {shuttle && <span className="viewer-speed">{state.speed > 0 ? '▶' : '◀'} {Math.abs(state.speed)}×</span>}
+    <section className="viewer panel" aria-label="Viewer">
+      <header className="panel-head viewer-head">
+        <span className="viewer-title">{title}</span>
+        <span className="viewer-clip">{clipName ?? ''}</span>
+        <button
+          className="chip"
+          onClick={onSettings}
+          title="Project settings: timeline size and frame rate"
+          data-testid="settings-open"
+        >
+          {width}×{height} · {fps} fps
+        </button>
+      </header>
+      <div className="viewer-stage">
+        <div
+          className="viewer-screen"
+          style={{
+            aspectRatio: `${width} / ${height}`,
+            width: `min(100%, calc(var(--viewer-max-h) * ${width / height}))`,
+          }}
+        >
+          <canvas ref={canvasRef} width={width} height={height} data-testid="preview" />
+          {shuttle && (
+            <span className="viewer-speed">
+              {state.speed > 0 ? '▶' : '◀'} {Math.abs(state.speed)}×
+            </span>
+          )}
+        </div>
+        <Meters player={player} />
       </div>
       <div className="transport">
         <span className="tc tc-now" data-testid="timecode">
@@ -40,26 +66,60 @@ export function Viewer({ player, state, fps, totalFrames, width, height }: Props
           <button className="icon-btn" title="Go to start (Home)" onClick={() => player.seek(0)}>
             <Icon name="toStart" />
           </button>
-          <button className="icon-btn" title="Previous frame (←)" onClick={() => player.seek(frame - 1)}>
+          <button className="icon-btn" title="Play reverse (J)" onClick={() => player.jog(-1)}>
             <Icon name="stepBack" />
           </button>
           <button
             className="icon-btn play"
-            title={state.playing ? 'Pause (Space)' : 'Play (Space)'}
+            title={state.playing ? 'Stop (K or Space)' : 'Play (L or Space)'}
             onClick={() => player.toggle()}
             data-testid="play"
           >
-            <Icon name={state.playing ? 'pause' : 'play'} size={22} />
+            <Icon name={state.playing ? 'pause' : 'play'} size={20} />
           </button>
-          <button className="icon-btn" title="Next frame (→)" onClick={() => player.seek(frame + 1)}>
+          <button className="icon-btn" title="Play forward, faster each press (L)" onClick={() => player.jog(1)}>
             <Icon name="stepFwd" />
           </button>
           <button className="icon-btn" title="Go to end (End)" onClick={() => player.seek(totalFrames - 1)}>
             <Icon name="toEnd" />
           </button>
         </div>
-        <span className="tc tc-total">{timecode(totalFrames, fps)}</span>
+        <span className="tc tc-total" title="Timeline duration">
+          {timecode(totalFrames, fps)}
+        </span>
       </div>
     </section>
+  );
+}
+
+/** Stereo peak meters with a short hold, in dBFS. */
+function Meters({ player }: { player: Player }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const level = [0, 0];
+    const tick = () => {
+      const [l, r] = player.levels();
+      [l, r].forEach((v, i) => {
+        // Fast attack, slow release.
+        level[i] = v > level[i] ? v : level[i] * 0.9;
+        const db = 20 * Math.log10(Math.max(level[i], 1e-5));
+        const pct = Math.max(0, Math.min(1, (db + 60) / 60));
+        ref.current?.children[i]?.firstElementChild?.setAttribute('style', `transform: scaleY(${pct})`);
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [player]);
+  return (
+    <div className="meters" ref={ref} aria-hidden="true" title="Audio level">
+      <span className="meter">
+        <span className="meter-fill" />
+      </span>
+      <span className="meter">
+        <span className="meter-fill" />
+      </span>
+    </div>
   );
 }

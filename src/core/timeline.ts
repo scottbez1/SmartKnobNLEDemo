@@ -52,8 +52,52 @@ export function getTrack(p: Project, id: string): Track | undefined {
 /** Which track kind a clip may live on. */
 export function clipTrackKind(p: Project, c: Clip): TrackKind {
   if (c.kind === 'text') return 'video';
+  if (c.stream) return c.stream;
   const m = p.media[c.mediaId];
   return m && !m.hasVideo ? 'audio' : 'video';
+}
+
+/** Whether a clip shows picture and/or plays sound. */
+export function clipStreams(p: Project, c: Clip): { video: boolean; audio: boolean } {
+  if (c.kind === 'text') return { video: true, audio: false };
+  const m = p.media[c.mediaId];
+  if (!m) return { video: false, audio: false };
+  if (c.stream === 'video') return { video: m.hasVideo, audio: false };
+  if (c.stream === 'audio') return { video: false, audio: m.hasAudio };
+  return { video: m.hasVideo, audio: m.hasAudio };
+}
+
+/** `ids` plus every clip linked to one of them. */
+export function withLinked(p: Project, ids: Iterable<string>): string[] {
+  const set = new Set(ids);
+  const links = new Set(p.clips.filter((c) => set.has(c.id) && c.linkId).map((c) => c.linkId));
+  if (links.size === 0) return [...set];
+  for (const c of p.clips) if (c.linkId && links.has(c.linkId)) set.add(c.id);
+  return [...set];
+}
+
+/**
+ * Clips for placing media on the timeline. Media with both picture and sound
+ * becomes a linked pair: video on `videoTrack`, audio on `audioTrack`.
+ */
+export function clipsForMedia(
+  m: { id: string; hasVideo: boolean; hasAudio: boolean; durationFrames: number },
+  start: number,
+  videoTrack: string | undefined,
+  audioTrack: string | undefined,
+  sourceIn = 0,
+  duration = m.durationFrames - sourceIn,
+): Clip[] {
+  const base = { kind: 'media' as const, mediaId: m.id, start, duration, sourceIn };
+  if (m.hasVideo && m.hasAudio && videoTrack && audioTrack) {
+    const linkId = newId();
+    return [
+      { ...base, id: newId(), trackId: videoTrack, stream: 'video', linkId },
+      { ...base, id: newId(), trackId: audioTrack, stream: 'audio', linkId },
+    ];
+  }
+  const track = m.hasVideo ? videoTrack : audioTrack;
+  return track ? [{ ...base, id: newId(), trackId: track }] : [];
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +165,7 @@ export function clearRange(
 /** Return the part of `c` from timeline frame `at` onward, as a new clip. */
 function trimHead(c: Clip, at: number, id = newId()): Clip {
   const offset = at - c.start;
-  const base = { ...c, id, start: at, duration: c.duration - offset, transitionIn: undefined };
+  const base = { ...c, id, start: at, duration: c.duration - offset, transitionIn: undefined, linkId: undefined };
   if (c.kind === 'media') return { ...base, sourceIn: (c as MediaClip).sourceIn + offset } as Clip;
   return base as Clip;
 }
@@ -149,6 +193,8 @@ export function moveClips(
   ids: Iterable<string>,
   deltaFrames: number,
   trackDelta = 0,
+  /** Only clips of this kind change track (linked partners stay on theirs). */
+  trackKind?: TrackKind,
 ): Project {
   const set = new Set(ids);
   const moving = p.clips.filter((c) => set.has(c.id));
@@ -164,8 +210,9 @@ export function moveClips(
   };
   // Only allow a track change when every clip has somewhere to go.
   const targetTrack = (c: Clip): string | undefined => {
-    if (trackDelta === 0) return c.trackId;
-    const list = byKind[clipTrackKind(p, c)];
+    const kind = clipTrackKind(p, c);
+    if (trackDelta === 0 || (trackKind && kind !== trackKind)) return c.trackId;
+    const list = byKind[kind];
     const i = list.findIndex((t) => t.id === c.trackId);
     return list[i + trackDelta]?.id;
   };
@@ -244,12 +291,34 @@ export function trimClip(p: Project, id: string, edge: 'start' | 'end', frame: n
 }
 
 /** Split one clip at a timeline frame. Returns the project unchanged if the frame is not inside the clip. */
-export function splitClip(p: Project, id: string, frame: number): Project {
+export function splitClip(p: Project, id: string, frame: number, rightLinkId?: string): Project {
   const c = p.clips.find((x) => x.id === id);
   if (!c || frame <= c.start || frame >= clipEnd(c)) return p;
   const left = { ...c, duration: frame - c.start };
-  const right = trimHead(c, frame);
+  const right = { ...trimHead(c, frame), linkId: rightLinkId };
   return { ...p, clips: p.clips.flatMap((x) => (x.id === id ? [left, right] : [x])) };
+}
+
+/**
+ * Trim an edge of `id` and of linked clips whose same edge lines up with it,
+ * keeping the group in sync (the most restrictive limit wins).
+ */
+export function trimLinked(p: Project, id: string, edge: 'start' | 'end', frame: number): Project {
+  const c = p.clips.find((x) => x.id === id);
+  if (!c) return p;
+  const edgeOf = (x: Clip) => (edge === 'start' ? x.start : clipEnd(x));
+  const group = p.clips.filter((x) => x.id === id || (c.linkId && x.linkId === c.linkId && edgeOf(x) === edgeOf(c)));
+  // Where each clip would end up on its own; take the one that moved least.
+  let target = frame;
+  for (const g of group) {
+    const t = trimClip(p, g.id, edge, frame);
+    const moved = t.clips.find((x) => x.id === g.id)!;
+    const e = edgeOf(moved);
+    if (Math.abs(e - edgeOf(c)) < Math.abs(target - edgeOf(c))) target = e;
+  }
+  let out = p;
+  for (const g of group) out = trimClip(out, g.id, edge, target);
+  return out;
 }
 
 /** Razor: split every clip under `frame`, optionally only on some tracks or clips. */
@@ -259,9 +328,16 @@ export function splitAt(
   filter?: (c: Clip) => boolean,
 ): Project {
   let out = p;
+  // Right-hand pieces of a linked group stay linked to each other.
+  const newLinks = new Map<string, string>();
   for (const c of p.clips) {
     if (filter && !filter(c)) continue;
-    out = splitClip(out, c.id, frame);
+    let link: string | undefined;
+    if (c.linkId) {
+      link = newLinks.get(c.linkId) ?? newId();
+      newLinks.set(c.linkId, link);
+    }
+    out = splitClip(out, c.id, frame, link);
   }
   return out;
 }
@@ -297,10 +373,16 @@ export function pasteClips(
 ): { project: Project; ids: string[] } {
   let out = p;
   const ids: string[] = [];
+  const links = new Map<string, string>();
   for (const c of data.clips) {
     if (!getTrack(out, c.trackId)) continue;
     if (c.kind === 'media' && !out.media[c.mediaId]) continue;
-    const clip = { ...c, id: newId(), start: c.start + at };
+    let linkId = c.linkId;
+    if (linkId) {
+      if (!links.has(linkId)) links.set(linkId, newId());
+      linkId = links.get(linkId);
+    }
+    const clip = { ...c, id: newId(), start: c.start + at, linkId };
     ids.push(clip.id);
     out = addClip(out, clip);
   }

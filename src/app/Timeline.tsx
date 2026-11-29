@@ -1,14 +1,27 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
-import { clipTrackKind, editPoints, moveClips, snapFrame, totalFrames, trimClip } from '../core/timeline.ts';
-import { clipEnd, type Clip, type Project, type Track } from '../core/types.ts';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from 'react';
 import { transitionWindow } from '../core/compose.ts';
+import {
+  clipTrackKind,
+  editPoints,
+  moveClips,
+  snapFrame,
+  totalFrames,
+  trimClip,
+  trimLinked,
+  withLinked,
+} from '../core/timeline.ts';
+import { clipEnd, type Clip, type MediaClip, type Project, type Track } from '../core/types.ts';
+import { thumbAt, visuals, type MediaVisuals } from '../media/visuals.ts';
 import { timecode } from './format.ts';
 import { Icon } from './icons.tsx';
 
 export const TRACK_H = 58;
-const RULER_H = 28;
+const RULER_H = 30;
 const SNAP_PX = 10;
 const DRAG_START_PX = 4;
+const TAP_PX = 10;
+
+export type Tool = 'select' | 'blade';
 
 interface Props {
   /** Project to display (may be an uncommitted drag preview). */
@@ -20,8 +33,12 @@ interface Props {
   playhead: number;
   playing: boolean;
   snapping: boolean;
+  linked: boolean;
+  tool: Tool;
   onSeek(frame: number): void;
+  /** Select clips (the caller adds linked partners). */
   onSelect(ids: string[]): void;
+  onBlade(clipId: string, frame: number): void;
   onPreview(p: Project | null): void;
   onCommitPreview(): void;
   onTrackChange(id: string, patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden'>>): void;
@@ -38,17 +55,28 @@ interface Drag {
   y0: number;
   moved: boolean;
   pointerId: number;
+}
+
+interface Tap {
+  id: number;
+  x: number;
+  y: number;
+  clipId: string;
   additive: boolean;
 }
 
 export function Timeline(props: Props) {
-  const { project, base, selection, zoom, playhead, playing, snapping } = props;
+  const { project, base, selection, zoom, playhead, playing, snapping, tool } = props;
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<Drag | null>(null);
-  /** A touch that started on an unselected clip; a tap (no movement) selects it. */
-  const tapRef = useRef<{ id: number; x: number; y: number; clipId: string } | null>(null);
+  const tapRef = useRef<Tap | null>(null);
+  /** When a clip last handled a pointer-up; the click that follows can land on the lane. */
+  const clipUpAt = useRef(0);
   const [snapLine, setSnapLine] = useState<number | null>(null);
-  const [headW, setHeadW] = useState(88);
+  const [bladeHover, setBladeHover] = useState<number | null>(null);
+  const [headW, setHeadW] = useState(120);
+  // Re-render as thumbnails and waveforms arrive.
+  useSyncExternalStore(visuals.subscribe, visuals.getVersion);
 
   const total = totalFrames(project);
   const contentFrames = total + Math.ceil(400 / zoom);
@@ -81,8 +109,13 @@ export function Timeline(props: Props) {
   const frameFromClientX = (clientX: number): number => {
     const el = scrollRef.current!;
     const rect = el.getBoundingClientRect();
-    return (clientX - rect.left - headW + el.scrollLeft) / zoom;
+    return Math.max(0, (clientX - rect.left - headW + el.scrollLeft) / zoom);
   };
+
+  const snapPoints = (exclude: string[] = []) => (snapping ? [...editPoints(base, exclude), Math.round(playhead)] : []);
+
+  const bladeFrame = (clientX: number): number =>
+    snapFrame(Math.round(frameFromClientX(clientX)), snapPoints(), SNAP_PX / zoom);
 
   // -- ruler scrubbing -------------------------------------------------------
 
@@ -95,31 +128,30 @@ export function Timeline(props: Props) {
     props.onSeek(Math.round(frameFromClientX(e.clientX)));
   };
 
-  // -- clip drag -------------------------------------------------------------
+  // -- clip pointer handling ---------------------------------------------------
 
   const onClipDown = (e: RPointerEvent<HTMLDivElement>, clip: Clip) => {
     if (e.button !== 0) return;
+    e.stopPropagation();
     const isSel = selected.has(clip.id);
-    // On touch, an unselected clip lets the timeline scroll; a tap selects it first.
-    if (e.pointerType !== 'mouse' && !isSel) {
-      tapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, clipId: clip.id };
-      e.stopPropagation();
+    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+    // The blade cuts on a tap, and touching an unselected clip selects it on a
+    // tap. Either way the browser can still scroll if the finger moves.
+    if (tool === 'blade' || (e.pointerType !== 'mouse' && !isSel) || additive) {
+      tapRef.current = { id: e.pointerId, x: e.clientX, y: e.clientY, clipId: clip.id, additive };
       return;
     }
-    e.stopPropagation();
-    const target = e.target as HTMLElement;
-    const handle = target.dataset.handle as DragMode | undefined;
+    const handle = (e.target as HTMLElement).dataset.handle as DragMode | undefined;
     const rect = e.currentTarget.getBoundingClientRect();
-    const edge = Math.min(10, rect.width / 4);
+    const edge = Math.min(8, rect.width / 4);
     let mode: DragMode = handle ?? 'move';
     if (!handle && e.pointerType === 'mouse') {
       if (e.clientX - rect.left < edge) mode = 'trimStart';
       else if (rect.right - e.clientX < edge) mode = 'trimEnd';
     }
-    const additive = e.shiftKey || e.metaKey || e.ctrlKey;
     const ids = mode === 'move' && isSel ? selection : [clip.id];
     e.currentTarget.setPointerCapture(e.pointerId);
-    dragRef.current = { mode, clip, ids, x0: e.clientX, y0: e.clientY, moved: false, pointerId: e.pointerId, additive };
+    dragRef.current = { mode, clip, ids, x0: e.clientX, y0: e.clientY, moved: false, pointerId: e.pointerId };
   };
 
   const onClipMove = (e: RPointerEvent<HTMLDivElement>) => {
@@ -130,14 +162,15 @@ export function Timeline(props: Props) {
     if (!d.moved && Math.abs(dx) < DRAG_START_PX && Math.abs(dy) < DRAG_START_PX) return;
     if (!d.moved) {
       d.moved = true;
-      if (!selected.has(d.clip.id)) props.onSelect(d.ids);
+      if (!selected.has(d.clip.id)) props.onSelect([d.clip.id]);
     }
     const threshold = SNAP_PX / zoom;
-    const points = snapping ? [...editPoints(base, d.ids), Math.round(playhead)] : [];
     const c = d.clip;
     let snapped: number | null = null;
 
     if (d.mode === 'move') {
+      const ids = props.linked ? withLinked(base, d.ids) : d.ids;
+      const points = snapPoints(ids);
       let delta = Math.round(dx / zoom);
       if (snapping) {
         const s0 = snapFrame(c.start + delta, points, threshold);
@@ -152,9 +185,11 @@ export function Timeline(props: Props) {
           snapped = e0;
         } else if (points.includes(c.start + delta)) snapped = c.start + delta;
       }
+      // Dragging up/down changes tracks for clips of the dragged clip's kind only.
       const trackDelta = Math.round(dy / TRACK_H);
-      props.onPreview(moveClips(base, d.ids, delta, trackDelta));
+      props.onPreview(moveClips(base, ids, delta, trackDelta, clipTrackKind(base, c)));
     } else {
+      const points = snapPoints(props.linked ? withLinked(base, [c.id]) : [c.id]);
       const edgeFrame = d.mode === 'trimStart' ? c.start : clipEnd(c);
       let f = Math.round(edgeFrame + dx / zoom);
       if (snapping) {
@@ -162,29 +197,30 @@ export function Timeline(props: Props) {
         if (sf !== f || points.includes(f)) snapped = sf;
         f = sf;
       }
-      props.onPreview(trimClip(base, c.id, d.mode === 'trimStart' ? 'start' : 'end', f));
+      const edge = d.mode === 'trimStart' ? 'start' : 'end';
+      props.onPreview(props.linked ? trimLinked(base, c.id, edge, f) : trimClip(base, c.id, edge, f));
     }
     setSnapLine(snapped);
   };
 
   const onClipUp = (e: RPointerEvent<HTMLDivElement>, clip: Clip) => {
+    clipUpAt.current = performance.now();
     const tap = tapRef.current;
     if (tap && tap.id === e.pointerId) {
       tapRef.current = null;
-      if (tap.clipId === clip.id && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 10) props.onSelect([clip.id]);
+      if (tap.clipId !== clip.id || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) >= TAP_PX) return;
+      if (tool === 'blade') props.onBlade(clip.id, bladeFrame(e.clientX));
+      else if (tap.additive) {
+        props.onSelect(selected.has(clip.id) ? selection.filter((x) => x !== clip.id) : [...selection, clip.id]);
+      } else props.onSelect([clip.id]);
       return;
     }
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
     dragRef.current = null;
     setSnapLine(null);
-    if (d.moved) {
-      props.onCommitPreview();
-      return;
-    }
-    if (d.additive) {
-      props.onSelect(selected.has(clip.id) ? selection.filter((x) => x !== clip.id) : [...selection, clip.id]);
-    } else props.onSelect([clip.id]);
+    if (d.moved) props.onCommitPreview();
+    else props.onSelect([clip.id]);
   };
 
   const onClipCancel = () => {
@@ -195,33 +231,41 @@ export function Timeline(props: Props) {
     props.onPreview(null);
   };
 
-  // Clicks on clips are handled by the pointer handlers; keep them off the lane.
-  const onClipClick = (e: React.MouseEvent) => e.stopPropagation();
-
   const onLaneClick = (e: React.MouseEvent) => {
+    if (performance.now() - clipUpAt.current < 500) return;
     props.onSelect([]);
     props.onSeek(Math.round(frameFromClientX(e.clientX)));
   };
 
-  // -- ruler ticks -----------------------------------------------------------
+  const onInnerMove = (e: RPointerEvent<HTMLDivElement>) => {
+    if (tool !== 'blade' || e.pointerType !== 'mouse') return;
+    setBladeHover(bladeFrame(e.clientX));
+  };
+
+  // -- ruler ticks -------------------------------------------------------------
 
   const ticks = useMemo(() => {
     const fps = project.fps;
     const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600].map((s) => s * fps);
-    const minorPx = 9;
-    const major = steps.find((s) => s * zoom >= 90) ?? steps[steps.length - 1];
-    const minorCandidates = [1, 2, 5, 10, 15, 30].map((s) => (s <= fps ? s : s)).concat(steps);
-    const minor = minorCandidates.find((s) => s * zoom >= minorPx && major % s === 0) ?? major;
+    const major = steps.find((s) => s * zoom >= 110) ?? steps[steps.length - 1];
+    const divisions = [15, 12, 10, 6, 5, 4, 3, 2, 1];
+    const n = divisions.find((d) => Number.isInteger(major / d) && (major / d) * zoom >= 8) ?? 1;
+    const minor = major / n;
     const out: { f: number; major: boolean }[] = [];
     for (let f = 0; f <= contentFrames; f += minor) out.push({ f, major: f % major === 0 });
     return out;
   }, [zoom, contentFrames, project.fps]);
 
   return (
-    <div className="timeline" ref={scrollRef} data-testid="timeline">
-      <div className="tl-inner" style={{ width: width + headW }}>
+    <div className={`timeline tool-${tool}`} ref={scrollRef} data-testid="timeline">
+      <div
+        className="tl-inner"
+        style={{ width: width + headW }}
+        onPointerMove={onInnerMove}
+        onPointerLeave={() => setBladeHover(null)}
+      >
         <div className="tl-ruler-row" style={{ height: RULER_H }}>
-          <div className="tl-corner">{timecode(playhead, project.fps).slice(3)}</div>
+          <div className="tl-corner">{timecode(playhead, project.fps)}</div>
           <div
             className="tl-ruler"
             style={{ width }}
@@ -235,7 +279,7 @@ export function Timeline(props: Props) {
                 className={t.major ? 'tick major' : 'tick'}
                 style={{ transform: `translateX(${t.f * zoom}px)` }}
               >
-                {t.major && <span>{timecode(t.f, project.fps).slice(3, 8)}</span>}
+                {t.major && <span>{timecode(t.f, project.fps)}</span>}
               </div>
             ))}
           </div>
@@ -243,40 +287,11 @@ export function Timeline(props: Props) {
 
         {project.tracks.map((t) => (
           <div className={`tl-row kind-${t.kind}`} key={t.id} style={{ height: TRACK_H }} data-track={t.name}>
-            <div className="tl-head">
-              <span className="tl-name">{t.name}</span>
-              <div className="tl-flags">
-                <button
-                  className={t.muted ? 'flag on' : 'flag'}
-                  title={t.muted ? 'Unmute track' : 'Mute track'}
-                  aria-pressed={t.muted}
-                  onClick={() => props.onTrackChange(t.id, { muted: !t.muted })}
-                >
-                  M
-                </button>
-                <button
-                  className={t.solo ? 'flag on solo' : 'flag'}
-                  title={t.solo ? 'Unsolo track' : 'Solo track'}
-                  aria-pressed={t.solo}
-                  onClick={() => props.onTrackChange(t.id, { solo: !t.solo })}
-                >
-                  S
-                </button>
-                {t.kind === 'video' && (
-                  <button
-                    className={t.hidden ? 'flag on' : 'flag'}
-                    title={t.hidden ? 'Show track' : 'Hide track'}
-                    aria-pressed={t.hidden}
-                    onClick={() => props.onTrackChange(t.id, { hidden: !t.hidden })}
-                  >
-                    <Icon name={t.hidden ? 'eyeOff' : 'eye'} size={13} />
-                  </button>
-                )}
-                <button className="flag del" title="Remove track" onClick={() => props.onRemoveTrack(t.id)}>
-                  <Icon name="close" size={12} />
-                </button>
-              </div>
-            </div>
+            <TrackHeader
+              track={t}
+              onChange={(patch) => props.onTrackChange(t.id, patch)}
+              onRemove={() => props.onRemoveTrack(t.id)}
+            />
             <div className={t.hidden ? 'tl-lane hidden' : 'tl-lane'} style={{ width }} onClick={onLaneClick}>
               {project.clips
                 .filter((c) => c.trackId === t.id)
@@ -292,15 +307,76 @@ export function Timeline(props: Props) {
                     onPointerUp={(e) => onClipUp(e, c)}
                     onPointerCancel={onClipCancel}
                     onLostPointerCapture={onClipCancel}
-                    onClick={onClipClick}
                   />
+                ))}
+              {project.clips
+                .filter((c) => c.trackId === t.id && c.transitionIn)
+                .map((c) => (
+                  <TransitionView key={`tr-${c.id}`} clip={c} project={project} zoom={zoom} />
                 ))}
             </div>
           </div>
         ))}
 
         {snapLine !== null && <div className="tl-snap" style={{ left: headW + snapLine * zoom }} />}
+        {tool === 'blade' && bladeHover !== null && (
+          <div className="tl-blade" style={{ left: headW + bladeHover * zoom }} />
+        )}
         <div className="tl-playhead" style={{ transform: `translateX(${headW + playhead * zoom}px)` }} />
+      </div>
+    </div>
+  );
+}
+
+function TrackHeader({
+  track,
+  onChange,
+  onRemove,
+}: {
+  track: Track;
+  onChange(patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden'>>): void;
+  onRemove(): void;
+}) {
+  const n = track.name.replace(/^\D+/, '');
+  return (
+    <div className="tl-head">
+      <div className="tl-head-top">
+        <span className="tl-badge">{track.name}</span>
+        <span className="tl-label">{track.kind === 'video' ? `Video ${n}` : `Audio ${n}`}</span>
+      </div>
+      <div className="tl-flags">
+        {track.kind === 'video' ? (
+          <button
+            className={track.hidden ? 'flag on' : 'flag'}
+            title={track.hidden ? 'Show track' : 'Hide track'}
+            aria-pressed={track.hidden}
+            onClick={() => onChange({ hidden: !track.hidden })}
+          >
+            <Icon name={track.hidden ? 'eyeOff' : 'eye'} size={13} />
+          </button>
+        ) : (
+          <>
+            <button
+              className={track.muted ? 'flag on mute' : 'flag'}
+              title={track.muted ? 'Unmute track' : 'Mute track'}
+              aria-pressed={track.muted}
+              onClick={() => onChange({ muted: !track.muted })}
+            >
+              M
+            </button>
+            <button
+              className={track.solo ? 'flag on solo' : 'flag'}
+              title={track.solo ? 'Unsolo track' : 'Solo track'}
+              aria-pressed={track.solo}
+              onClick={() => onChange({ solo: !track.solo })}
+            >
+              S
+            </button>
+          </>
+        )}
+        <button className="flag del" title="Remove track" onClick={onRemove}>
+          <Icon name="close" size={12} />
+        </button>
       </div>
     </div>
   );
@@ -316,35 +392,41 @@ interface ClipViewProps {
   onPointerUp(e: RPointerEvent<HTMLDivElement>): void;
   onPointerCancel(): void;
   onLostPointerCapture(): void;
-  onClick(e: React.MouseEvent): void;
 }
 
 function ClipView({ clip, project, zoom, selected, ...h }: ClipViewProps) {
-  const kind = clip.kind === 'text' ? 'text' : clipTrackKind(project, clip) === 'audio' ? 'audio' : 'video';
-  const label = clip.kind === 'text' ? clip.text : (project.media[clip.mediaId]?.name ?? 'Missing media');
-  const win = transitionWindow(project, clip);
-  const hue = clip.kind === 'media' ? project.media[clip.mediaId]?.source : undefined;
-  const swatch =
-    hue && hue.type === 'synthetic' && kind === 'video' ? `hsl(${hue.preset.hue} 55% 50%)` : undefined;
+  const kind = clip.kind === 'text' ? 'text' : clipTrackKind(project, clip);
+  const media = clip.kind === 'media' ? project.media[clip.mediaId] : undefined;
+  const label = clip.kind === 'text' ? clip.text : (media?.name ?? 'Missing media');
+  const w = Math.max(2, clip.duration * zoom);
+  const vis = media ? visuals.get(media.id) : undefined;
   return (
     <div
       className={`clip clip-${kind}${selected ? ' selected' : ''}`}
-      style={{ transform: `translateX(${clip.start * zoom}px)`, width: Math.max(2, clip.duration * zoom) }}
+      style={{ transform: `translateX(${clip.start * zoom}px)`, width: w }}
       data-testid="clip"
       data-clip-id={clip.id}
       aria-label={label}
+      onClick={(e) => e.stopPropagation()}
       {...h}
     >
-      {swatch && <span className="clip-swatch" style={{ background: swatch }} />}
-      <span className="clip-label">{label}</span>
-      {kind === 'audio' && <span className="clip-wave" />}
-      {win && clip.transitionIn && (
-        <span
-          className={`clip-trans t-${clip.transitionIn.type}`}
-          style={{ left: (win.start - clip.start) * zoom, width: (win.end - win.start) * zoom }}
-          title={transitionName(clip.transitionIn.type)}
-        />
-      )}
+      <span className="clip-body">
+        {kind === 'video' && clip.kind === 'media' && <Filmstrip clip={clip} fps={project.fps} zoom={zoom} width={w} vis={vis} />}
+        {kind === 'audio' && clip.kind === 'media' && vis?.peaks && (
+          <Waveform
+            peaks={vis.peaks}
+            perSec={vis.peaksPerSec}
+            fromSec={clip.sourceIn / project.fps}
+            seconds={clip.duration / project.fps}
+            width={w}
+          />
+        )}
+      </span>
+      <span className="clip-name">
+        {clip.linkId && <Icon name="link" size={10} />}
+        {kind === 'text' && <Icon name="text" size={11} />}
+        <span className="clip-label">{label}</span>
+      </span>
       {selected && (
         <>
           <span className="clip-handle start" data-handle="trimStart" />
@@ -355,6 +437,72 @@ function ClipView({ clip, project, zoom, selected, ...h }: ClipViewProps) {
   );
 }
 
+const TILE_W = 64;
+const MAX_TILES = 60;
+
+function Filmstrip(props: { clip: MediaClip; fps: number; zoom: number; width: number; vis: MediaVisuals | undefined }) {
+  const { clip, fps, zoom, width, vis } = props;
+  const n = Math.min(MAX_TILES, Math.ceil(width / TILE_W));
+  const tiles = [];
+  for (let i = 0; i < n; i++) {
+    const x = i * TILE_W;
+    const url = thumbAt(vis, (clip.sourceIn + x / zoom) / fps);
+    tiles.push(
+      url ? (
+        <img key={i} className="tile" src={url} alt="" draggable={false} style={{ left: x }} />
+      ) : (
+        <span key={i} className="tile empty" style={{ left: x }} />
+      ),
+    );
+  }
+  return <>{tiles}</>;
+}
+
+function Waveform(props: { peaks: Float32Array; perSec: number; fromSec: number; seconds: number; width: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const { peaks, perSec, fromSec, seconds, width } = props;
+  const cssW = Math.min(width, 4000);
+  useEffect(() => {
+    const c = ref.current;
+    if (!c) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cssH = c.clientHeight || 30;
+    c.width = Math.max(1, Math.round(cssW * dpr));
+    c.height = Math.round(cssH * dpr);
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = getComputedStyle(c).color;
+    const mid = c.height / 2;
+    const cols = c.width;
+    for (let x = 0; x < cols; x++) {
+      const a = Math.floor((fromSec + (x / cols) * seconds) * perSec);
+      const b = Math.max(a + 1, Math.floor((fromSec + ((x + 1) / cols) * seconds) * perSec));
+      let m = 0;
+      for (let i = a; i < b && i < peaks.length; i++) if (peaks[i] > m) m = peaks[i];
+      // A gentle curve keeps quiet passages visible.
+      const hh = Math.sqrt(m) * mid * 0.95;
+      ctx.fillRect(x, mid - hh, 1, Math.max(1, hh * 2));
+    }
+  }, [peaks, perSec, fromSec, seconds, cssW]);
+  return <canvas ref={ref} className="wave" style={{ width: cssW }} />;
+}
+
+function TransitionView({ clip, project, zoom }: { clip: Clip; project: Project; zoom: number }) {
+  const win = transitionWindow(project, clip);
+  if (!win || !clip.transitionIn) return null;
+  const t = clip.transitionIn.type;
+  const w = Math.max(8, (win.end - win.start) * zoom);
+  return (
+    <span
+      className={`tl-trans t-${t}`}
+      style={{ transform: `translateX(${win.start * zoom}px)`, width: w }}
+      title={transitionName(t)}
+    >
+      {w >= 76 && <span>{transitionName(t)}</span>}
+    </span>
+  );
+}
+
 export function transitionName(t: string): string {
-  return t === 'dissolve' ? 'Cross dissolve' : t === 'dipBlack' ? 'Dip to black' : 'Dip to white';
+  return t === 'dissolve' ? 'Cross Dissolve' : t === 'dipBlack' ? 'Dip to Black' : 'Dip to White';
 }

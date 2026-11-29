@@ -1,7 +1,7 @@
 // The built-in demo project: short clips from Big Buck Bunny
 // (© Blender Foundation, CC BY 3.0), bundled in public/demo/
 
-import { addTrack, emptyProject, newId } from './core/timeline.ts';
+import { addTrack, clipsForMedia, emptyProject, newId } from './core/timeline.ts';
 import type { Clip, MediaInfo, Project } from './core/types.ts';
 
 export const DEMO_CREDIT = 'Big Buck Bunny © Blender Foundation · bigbuckbunny.org · CC BY 3.0';
@@ -27,7 +27,7 @@ function bunny(file: string, name: string): MediaInfo {
 export function demoProject(): Project {
   let p = emptyProject(FPS, 1920, 1080);
   p = addTrack(p, 'video'); // V2 for titles
-  const [v2, v1] = p.tracks;
+  const [v2, v1, a1] = p.tracks;
 
   const m = {
     meadow: bunny('meadow.mp4', 'Meadow.mp4'),
@@ -52,10 +52,8 @@ export function demoProject(): Project {
   const clips: Clip[] = [];
   let at = 0;
   for (const [info, inSec, lenSec, transitionIn] of cuts) {
-    clips.push({
-      id: newId(), kind: 'media', mediaId: info.id, trackId: v1.id,
-      start: at, duration: s(lenSec), sourceIn: s(inSec), transitionIn,
-    });
+    // Picture on V1 with its sound linked on A1; the transition applies to both.
+    for (const c of clipsForMedia(info, at, v1.id, a1.id, s(inSec), s(lenSec))) clips.push({ ...c, transitionIn });
     at += s(lenSec);
   }
   clips.push(
