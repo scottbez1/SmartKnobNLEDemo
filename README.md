@@ -50,6 +50,22 @@ The SmartKnob needs Chrome or Edge on a computer, with the page open in its
 own tab (Web Serial doesn't work inside embedded viewers). Export needs
 WebCodecs (recent Chrome, Edge or Safari).
 
+### Testing a CI build
+
+Every push builds the site in GitHub Actions (`.github/workflows/ci.yml`) and
+attaches it to the run as the **smartknob-nle-site** artifact. Download it from
+the run's summary page, unzip it, and serve the folder over HTTP (opening
+`index.html` directly from disk won't work):
+
+```sh
+cd smartknob-nle-site
+python3 -m http.server 8000   # then open http://localhost:8000
+```
+
+Publishing to GitHub Pages is built in but off. To turn it on, set the Pages
+source to "GitHub Actions" in the repository settings and add a repository
+variable `PAGES_ENABLED` = `true`. Pushes to `main` then deploy.
+
 `npm run build:artifact` packs the build into a single HTML page
 (`artifact/smartknob-nle.html`) for sharing.
 
