@@ -13,7 +13,8 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Frame-accurate export to MP4 or WebM, with audio (WebCodecs)
 - Autosave of the timeline and imported media in the browser
 - SmartKnob with the three demo modes: press the knob to cycle **Scroll** (red), **Frames** (green) and **Speed** (blue)
-- A built-in demo project with generated footage, so it works without any media files
+- A built-in 1080p 24 fps demo project with clips from Big Buck Bunny
+- Project settings for timeline size and frame rate (24, 25, 30, 50, 60 fps)
 
 ## Running it
 
@@ -40,6 +41,7 @@ WebCodecs (recent Chrome, Edge or Safari).
 | `src/media/` | File decoding (Mediabunny) and generated demo media |
 | `src/smartknob/` | Wire framing, protocol client, mode logic, Web Serial transport |
 | `src/app/` | React UI |
+| `public/demo/` | Big Buck Bunny demo clips (© Blender Foundation, CC BY 3.0; see CREDITS.txt) |
 | `proto/` | `smartknob.proto`, vendored from the SmartKnob repo (`npm run proto` regenerates `src/smartknob/proto/`) |
 | `tests/unit/` | Node test runner tests |
 | `tests/e2e/` | Playwright tests, including a simulated SmartKnob behind a mocked serial port |

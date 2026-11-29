@@ -44,6 +44,7 @@ export async function probeFile(file: Blob, id: string, name: string, fps: numbe
       name,
       mimeType: file.type || (await input.getMimeType()),
       durationFrames: Math.max(1, Math.floor(duration * fps)),
+      durationSec: duration,
       hasVideo: !!video && (await video.canDecode()),
       hasAudio: !!audio && (await audio.canDecode()),
       width: video?.squarePixelWidth,
@@ -73,9 +74,11 @@ export class FileMedia implements MediaSourceHandle {
   private videoTrack: Promise<InputVideoTrack | null>;
   private lanes = new Map<string, Lane>();
   private audio: Promise<AudioBuffer | null> | null = null;
+  private file: Blob;
 
   constructor(info: MediaInfo, file: Blob) {
     this.info = info;
+    this.file = file;
     this.input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     this.videoTrack = info.hasVideo ? this.input.getPrimaryVideoTrack() : Promise.resolve(null);
   }
@@ -152,6 +155,13 @@ export class FileMedia implements MediaSourceHandle {
   getAudio(ctx: BaseAudioContext): Promise<AudioBuffer | null> {
     if (!this.info.hasAudio) return Promise.resolve(null);
     this.audio ??= (async () => {
+      // The browser's own decoder works everywhere, including iOS versions
+      // without WebCodecs audio. Fall back to WebCodecs for formats it rejects.
+      try {
+        return await ctx.decodeAudioData(await this.file.arrayBuffer());
+      } catch {
+        /* fall through */
+      }
       const track = await this.input.getPrimaryAudioTrack();
       if (!track) return null;
       const sink = new AudioBufferSink(track);
@@ -218,7 +228,7 @@ export class SyntheticMedia implements MediaSourceHandle {
     if (!this.info.hasAudio) return null;
     if (this.audio && this.audio.sampleRate === ctx.sampleRate) return this.audio;
     const rate = ctx.sampleRate;
-    const seconds = this.info.durationFrames / this.fps;
+    const seconds = this.info.durationSec ?? this.info.durationFrames / this.fps;
     const buf = ctx.createBuffer(2, Math.ceil(seconds * rate), rate);
     const l = buf.getChannelData(0);
     const r = buf.getChannelData(1);

@@ -3,9 +3,9 @@ import { FakeKnob } from './fakeKnob.ts';
 
 test.skip(({ isMobile }) => isMobile, 'Web Serial is a desktop feature');
 
-const FPS = 30;
+const FPS = 24;
 // Edit points in the demo project (clip edges on all tracks, start and last frame).
-const DEMO_EDITS = [0, 15, 105, 120, 255, 270, 345, 375, 479];
+const DEMO_EDITS = [0, 18, 90, 108, 228, 324, 432, 528, 588, 659];
 
 async function playheadFrame(page: Page): Promise<number> {
   const [hh, mm, ss, ff] = (await page.getByTestId('timecode').innerText()).split(':').map(Number);

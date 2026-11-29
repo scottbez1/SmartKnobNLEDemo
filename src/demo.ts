@@ -1,69 +1,72 @@
-// A built-in demo project with procedurally generated footage and music,
-// so the editor can be tried on any device without importing files.
+// The built-in demo project: short clips from Big Buck Bunny
+// (© Blender Foundation, CC BY 3.0), bundled in public/demo/
 
 import { addTrack, emptyProject, newId } from './core/timeline.ts';
-import type { Clip, MediaInfo, Project, SyntheticPreset } from './core/types.ts';
+import type { Clip, MediaInfo, Project } from './core/types.ts';
 
-const FPS = 30;
+export const DEMO_CREDIT = 'Big Buck Bunny © Blender Foundation · bigbuckbunny.org · CC BY 3.0';
 
-function synth(name: string, seconds: number, preset: SyntheticPreset, video = true): MediaInfo {
+const FPS = 24;
+const CLIP_SECONDS = 8;
+
+function bunny(file: string, name: string): MediaInfo {
   return {
     id: newId(),
     name,
-    mimeType: video ? 'video/x-demo' : 'audio/x-demo',
-    durationFrames: seconds * FPS,
-    hasVideo: video,
-    hasAudio: !!(preset.toneHz || preset.melody),
-    width: video ? 640 : undefined,
-    height: video ? 360 : undefined,
-    source: { type: 'synthetic', preset },
+    mimeType: 'video/mp4',
+    durationFrames: CLIP_SECONDS * FPS,
+    durationSec: CLIP_SECONDS,
+    hasVideo: true,
+    hasAudio: true,
+    width: 1920,
+    height: 1080,
+    source: { type: 'url', url: `./demo/${file}`, credit: DEMO_CREDIT },
   };
 }
 
 export function demoProject(): Project {
-  let p = emptyProject(FPS, 1280, 720);
-  p = addTrack(p, 'video'); // V2 on top for titles
-  p = addTrack(p, 'audio'); // A2 for music
-  const [v2, v1, a1, a2] = p.tracks;
+  let p = emptyProject(FPS, 1920, 1080);
+  p = addTrack(p, 'video'); // V2 for titles
+  const [v2, v1] = p.tracks;
 
-  const sunrise = synth('Sunrise.mp4', 12, { hue: 18, label: 'Sunrise', pattern: 'bars', toneHz: 330 });
-  const orbit = synth('Orbit.mp4', 12, { hue: 220, label: 'Orbit', pattern: 'orbit', toneHz: 440 });
-  const tide = synth('Tide.webm', 12, { hue: 175, label: 'Tide', pattern: 'waves', toneHz: 262 });
-  const lattice = synth('Lattice.mp4', 12, { hue: 285, label: 'Lattice', pattern: 'grid', toneHz: 392 });
-  const music = synth(
-    'Groove.wav',
-    40,
-    { hue: 0, label: 'Groove', pattern: 'bars', melody: [262, 330, 392, 330, 294, 349, 440, 349] },
-    false,
-  );
-
-  const media = Object.fromEntries([sunrise, orbit, tide, lattice, music].map((m) => [m.id, m]));
+  const m = {
+    meadow: bunny('meadow.mp4', 'Meadow.mp4'),
+    burrow: bunny('burrow.mp4', 'Burrow.mp4'),
+    butterfly: bunny('butterfly.mp4', 'Butterfly.mp4'),
+    rodents: bunny('rodents.mp4', 'Rodents.mp4'),
+    plan: bunny('the-plan.mp4', 'The plan.mp4'),
+    showdown: bunny('showdown.mp4', 'Showdown.mp4'),
+  };
+  const media = Object.fromEntries(Object.values(m).map((x) => [x.id, x]));
   const s = (sec: number) => Math.round(sec * FPS);
 
-  const clips: Clip[] = [
-    { id: newId(), kind: 'media', mediaId: sunrise.id, trackId: v1.id, start: 0, duration: s(4), sourceIn: s(1) },
+  // [media, source in (s), length (s), transition into this clip]
+  const cuts: [MediaInfo, number, number, Clip['transitionIn']][] = [
+    [m.meadow, 0.5, 4.5, undefined],
+    [m.burrow, 1, 5, { type: 'dissolve', duration: 24 }],
+    [m.butterfly, 1, 4, undefined],
+    [m.rodents, 1.5, 4.5, { type: 'dipBlack', duration: 20 }],
+    [m.plan, 1, 4, undefined],
+    [m.showdown, 0.5, 5.5, { type: 'dissolve', duration: 16 }],
+  ];
+  const clips: Clip[] = [];
+  let at = 0;
+  for (const [info, inSec, lenSec, transitionIn] of cuts) {
+    clips.push({
+      id: newId(), kind: 'media', mediaId: info.id, trackId: v1.id,
+      start: at, duration: s(lenSec), sourceIn: s(inSec), transitionIn,
+    });
+    at += s(lenSec);
+  }
+  clips.push(
     {
-      id: newId(), kind: 'media', mediaId: orbit.id, trackId: v1.id, start: s(4), duration: s(4.5), sourceIn: s(2),
-      transitionIn: { type: 'dissolve', duration: 20 },
-    },
-    {
-      id: newId(), kind: 'media', mediaId: tide.id, trackId: v1.id, start: s(8.5), duration: s(4), sourceIn: s(3),
-      transitionIn: { type: 'dipBlack', duration: 24 },
-    },
-    {
-      id: newId(), kind: 'media', mediaId: lattice.id, trackId: v1.id, start: s(12.5), duration: s(3.5), sourceIn: 0,
-      transitionIn: { type: 'dipWhite', duration: 18 },
-    },
-    {
-      id: newId(), kind: 'text', text: 'SmartKnob NLE', trackId: v2.id, start: s(0.5), duration: s(3),
+      id: newId(), kind: 'text', text: 'Big Buck Bunny', trackId: v2.id, start: s(0.75), duration: s(3),
       transitionIn: { type: 'dissolve', duration: 12 },
     },
     {
-      id: newId(), kind: 'text', text: 'Dip to black', trackId: v2.id, start: s(9), duration: s(2.5),
-      transitionIn: { type: 'dissolve', duration: 10 },
+      id: newId(), kind: 'text', text: '© Blender Foundation · CC BY 3.0', trackId: v2.id,
+      start: at - s(3), duration: s(3), transitionIn: { type: 'dissolve', duration: 12 },
     },
-    { id: newId(), kind: 'media', mediaId: music.id, trackId: a1.id, start: 0, duration: s(16), sourceIn: 0 },
-  ];
-  void a2;
+  );
   return { ...p, media, clips };
 }

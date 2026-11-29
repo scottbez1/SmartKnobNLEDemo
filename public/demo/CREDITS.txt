@@ -1,0 +1,8 @@
+The clips in this folder are short excerpts from "Big Buck Bunny"
+(c) copyright 2008, Blender Foundation | www.bigbuckbunny.org
+Licensed under the Creative Commons Attribution 3.0 license:
+https://creativecommons.org/licenses/by/3.0/
+
+Re-encoded to 8-second 1920x1080 24 fps H.264 + stereo AAC clips for the
+editor's demo project. Source: big_buck_bunny_1080p_h264.mov from
+https://download.blender.org/peach/bigbuckbunny_movies/

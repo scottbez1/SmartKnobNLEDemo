@@ -340,3 +340,42 @@ export function snapFrame(frame: number, points: number[], threshold: number): n
 export function clipAt(p: Project, trackId: string, frame: number): Clip | undefined {
   return p.clips.find((c) => c.trackId === trackId && frame >= c.start && frame < clipEnd(c));
 }
+
+// ---------------------------------------------------------------------------
+// Project settings
+
+export const FRAME_RATES = [24, 25, 30, 50, 60] as const;
+
+/**
+ * Change the frame rate, keeping every clip at the same point in time.
+ * Edges are converted (not lengths), so adjacent clips stay adjacent.
+ */
+export function changeFrameRate(p: Project, fps: number): Project {
+  if (fps === p.fps || fps <= 0) return p;
+  const k = fps / p.fps;
+  const conv = (f: number) => Math.round(f * k);
+  const media = Object.fromEntries(
+    Object.entries(p.media).map(([id, m]) => [
+      id,
+      {
+        ...m,
+        durationFrames: Math.max(1, m.durationSec ? Math.floor(m.durationSec * fps) : Math.floor(m.durationFrames * k)),
+      },
+    ]),
+  );
+  const clips = p.clips.map((c): Clip => {
+    const start = conv(c.start);
+    const duration = Math.max(1, conv(c.start + c.duration) - start);
+    const transitionIn = c.transitionIn && { ...c.transitionIn, duration: Math.max(2, conv(c.transitionIn.duration)) };
+    if (c.kind !== 'media') return { ...c, start, duration, transitionIn };
+    const max = media[c.mediaId]?.durationFrames ?? Infinity;
+    const sourceIn = Math.max(0, Math.min(conv(c.sourceIn), max - duration));
+    return { ...c, start, duration: Math.min(duration, max - sourceIn), sourceIn, transitionIn };
+  });
+  return { ...p, fps, media, clips };
+}
+
+export function setResolution(p: Project, width: number, height: number): Project {
+  if (p.width === width && p.height === height) return p;
+  return { ...p, width, height };
+}

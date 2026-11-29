@@ -50,6 +50,8 @@ export interface MediaInfo {
   mimeType: string;
   /** Source length in project frames. */
   durationFrames: number;
+  /** Exact source length in seconds, used when the frame rate changes. */
+  durationSec?: number;
   hasVideo: boolean;
   hasAudio: boolean;
   width?: number;
@@ -57,7 +59,11 @@ export interface MediaInfo {
   source: MediaSourceSpec;
 }
 
-export type MediaSourceSpec = { type: 'file' } | { type: 'synthetic'; preset: SyntheticPreset };
+export type MediaSourceSpec =
+  | { type: 'file' }
+  /** Fetched from a URL relative to the page (bundled demo media). */
+  | { type: 'url'; url: string; credit?: string }
+  | { type: 'synthetic'; preset: SyntheticPreset };
 
 /** Parameters for procedurally generated demo media. */
 export interface SyntheticPreset {

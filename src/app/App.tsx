@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import {
   addClip,
   addTrack,
+  changeFrameRate,
   clipTrackKind,
   copyClips,
   deleteClips,
@@ -10,6 +11,7 @@ import {
   newId,
   pasteClips,
   removeTrack,
+  setResolution,
   setTransition,
   splitAt,
   totalFrames,
@@ -23,6 +25,7 @@ import { FileMedia, probeFile, SyntheticMedia } from '../media/sources.ts';
 import { loadSaved, requestPersistence, saveMediaBlob, saveProject } from '../persist/autosave.ts';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
+import { SettingsDialog } from './SettingsDialog.tsx';
 import { useSmartKnob } from './useSmartKnob.ts';
 import type { KnobContext } from '../smartknob/controller.ts';
 import { Icon } from './icons.tsx';
@@ -52,15 +55,39 @@ export function App() {
   const [status, setStatus] = useState<string | null>(null);
   const timelineWrap = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [saveState, setSaveState] = useState<'restoring' | 'saved' | 'saving' | 'off'>('restoring');
 
   // Keep a decoder handle for every media item.
+  const [loadingMedia, setLoadingMedia] = useState(0);
+  const fetching = useRef(new Set<string>());
   useEffect(() => {
     let added = false;
     for (const m of Object.values(project.media)) {
       if (player.media.has(m.id)) continue;
       if (m.source.type === 'synthetic') player.media.set(m.id, new SyntheticMedia(m, m.source.preset, project.fps));
-      else {
+      else if (m.source.type === 'url') {
+        // Bundled media (the demo clips) is fetched rather than stored.
+        if (fetching.current.has(m.id)) continue;
+        fetching.current.add(m.id);
+        setLoadingMedia((n) => n + 1);
+        fetch(m.source.url)
+          .then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.blob();
+          })
+          .then((blob) => {
+            blobs.current.set(m.id, blob);
+            player.media.set(m.id, new FileMedia(m, blob));
+            player.mediaReady(m.id);
+          })
+          .catch((e) => {
+            fetching.current.delete(m.id);
+            flash(`Couldn't load ${m.name}: ${(e as Error).message}`);
+          })
+          .finally(() => setLoadingMedia((n) => n - 1));
+        continue;
+      } else {
         const blob = blobs.current.get(m.id);
         if (!blob) continue;
         player.media.set(m.id, new FileMedia(m, blob));
@@ -69,7 +96,7 @@ export function App() {
     }
     player.setProject(project);
     if (added) player.requestRender(true);
-  }, [project, player]);
+  }, [project, player]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flash = useCallback((msg: string) => {
     setStatus(msg);
@@ -308,9 +335,14 @@ export function App() {
           <span className="brand-name">SmartKnob NLE</span>
         </div>
         <div className="topbar-right">
-          <span className="meta">
+          <button
+            className="btn ghost meta-btn"
+            onClick={() => setSettingsOpen(true)}
+            title="Project settings: timeline size and frame rate"
+            data-testid="settings-open"
+          >
             {committed.width}×{committed.height} · {committed.fps} fps
-          </span>
+          </button>
           <span className={`save-state ${saveState}`} data-testid="save-state">
             {saveState === 'restoring'
               ? 'Restoring…'
@@ -339,7 +371,7 @@ export function App() {
         <MediaBin
           media={mediaList}
           fps={committed.fps}
-          importing={importing}
+          importing={importing + loadingMedia}
           onImport={onImport}
           onAdd={addMediaAtPlayhead}
           onLoadDemo={() => loadProject(demoProject(), 'Loaded the demo project')}
@@ -446,6 +478,22 @@ export function App() {
           onRemoveTrack={(id) => apply((p) => removeTrack(p, id))}
         />
       </div>
+
+      {settingsOpen && (
+        <SettingsDialog
+          project={committed}
+          onClose={() => setSettingsOpen(false)}
+          onApply={(w, h, fps) => {
+            const k = fps / committed.fps;
+            const p = setResolution(changeFrameRate(committed, fps), w, h);
+            if (p === committed) return;
+            player.pause();
+            apply(() => p);
+            player.seek(Math.round(playhead * k));
+            if (k !== 1) setZoom((z) => z / k);
+          }}
+        />
+      )}
 
       {exporting && <ExportDialog project={committed} media={player.media} onClose={() => setExporting(false)} />}
 

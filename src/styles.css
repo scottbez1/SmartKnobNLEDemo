@@ -191,6 +191,20 @@ button:disabled {
 .mode-speed {
   --knob-led: hsl(240 85% 66%);
 }
+.meta-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.bin-credit {
+  margin: auto 0 0;
+  padding: 8px 12px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  border-top: 1px solid var(--line);
+}
 .meta {
   color: var(--muted);
   font-size: 12px;
@@ -860,54 +874,20 @@ button:disabled {
   .topbar {
     padding: 6px 16px;
   }
-  .topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.save-state {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-.save-state.off {
-  color: var(--danger);
-}
-.knob-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 6px 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.knob-badge.off {
-  color: var(--muted);
-  font-weight: 500;
-  padding-right: 10px;
-}
-.knob-led {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--knob-led);
-  box-shadow: 0 0 8px var(--knob-led);
-}
-/* LED ring colors the knob uses for each mode. */
-.mode-scroll {
-  --knob-led: hsl(0 85% 58%);
-}
-.mode-frames {
-  --knob-led: hsl(120 65% 45%);
-}
-.mode-speed {
-  --knob-led: hsl(240 85% 66%);
-}
-.meta {
+  .meta-btn {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  .save-state,
+  .knob-text,
+  .brand-name {
     display: none;
+  }
+  .topbar-right {
+    gap: 8px;
+  }
+  .knob-badge .knob-text {
+    display: inline;
   }
   .workspace {
     grid-template-columns: minmax(0, 1fr);

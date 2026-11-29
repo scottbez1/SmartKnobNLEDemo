@@ -15,6 +15,7 @@ interface Props {
 
 export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, onNew }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const credits = [...new Set(media.flatMap((m) => (m.source.type === 'url' && m.source.credit ? [m.source.credit] : [])))];
   return (
     <section className="bin" aria-label="Media">
       <header className="bin-head">
@@ -44,7 +45,7 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, o
           }}
         />
       </header>
-      {importing > 0 && <p className="bin-note">Importing {importing} file{importing > 1 ? 's' : ''}…</p>}
+      {importing > 0 && <p className="bin-note">Loading {importing} file{importing > 1 ? 's' : ''}…</p>}
       {media.length === 0 && importing === 0 && (
         <p className="bin-note">Import MP4, WebM or audio files, or load the demo project.</p>
       )}
@@ -64,6 +65,13 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onLoadDemo, o
           </li>
         ))}
       </ul>
+      {credits.length > 0 && (
+        <p className="bin-credit">
+          {credits.map((c) => (
+            <span key={c}>{c}</span>
+          ))}
+        </p>
+      )}
     </section>
   );
 }

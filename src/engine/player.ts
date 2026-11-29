@@ -95,6 +95,12 @@ export class Player {
       .finally(() => this.loadingAudio.delete(id));
   }
 
+  /** Call after adding a decoder for `id` to `media`. */
+  mediaReady(id: string): void {
+    this.ensureAudio(id);
+    this.requestRender(!this.state.playing);
+  }
+
   /** Decoded audio for export. */
   get audioBuffers(): Map<string, AudioBuffer> {
     return this.buffers;

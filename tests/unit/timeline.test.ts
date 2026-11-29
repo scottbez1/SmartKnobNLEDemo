@@ -166,3 +166,22 @@ test('history undo/redo', () => {
   assert.equal(canRedo(h), false);
   assert.equal(undo(h).present, 1);
 });
+
+test('changeFrameRate keeps clips in place in time and adjacent', async () => {
+  const { changeFrameRate } = await import('../../src/core/timeline.ts');
+  let { p, v1 } = setup(); // 30 fps, media 300 frames (10 s)
+  p = { ...p, media: { ...p.media, vid: { ...p.media.vid, durationSec: 10 } } };
+  p = addClip(p, media('a', v1, 0, 45, 15));
+  p = addClip(p, { ...media('b', v1, 45, 60, 100), transitionIn: { type: 'dissolve', duration: 20 } });
+  const q = changeFrameRate(p, 24);
+  assert.equal(q.fps, 24);
+  assert.equal(q.media.vid.durationFrames, 240);
+  const a = byId(q, 'a') as MediaClip;
+  const b = byId(q, 'b') as MediaClip;
+  assert.deepEqual([a.start, a.duration, a.sourceIn], [0, 36, 12]);
+  assert.equal(b.start, a.start + a.duration, 'still adjacent');
+  assert.deepEqual([b.duration, b.sourceIn, b.transitionIn!.duration], [48, 80, 16]);
+  // And back again.
+  const r = changeFrameRate(q, 30);
+  assert.deepEqual([byId(r, 'b').start, byId(r, 'b').duration], [45, 60]);
+});

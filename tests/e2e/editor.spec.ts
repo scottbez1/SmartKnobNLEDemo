@@ -2,10 +2,11 @@ import { expect, test, type Page } from '@playwright/test';
 
 const clips = (page: Page) => page.getByTestId('clip');
 const timecode = (page: Page) => page.getByTestId('timecode');
+const DEMO_CLIPS = 8; // six Big Buck Bunny clips and two titles
 
 test('demo project loads and renders a frame', async ({ page }) => {
   await page.goto('/');
-  await expect(clips(page)).toHaveCount(7);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
   // Something non-black is drawn in the preview.
   await expect
     .poll(() =>
@@ -24,11 +25,11 @@ test('ruler seeks, split and undo', async ({ page }) => {
   await ruler.click({ position: { x: box.width * 0.15, y: 10 } });
   await expect(timecode(page)).not.toHaveText('00:00:00:00');
   await page.getByTestId('split').click();
-  // Every clip under the playhead (title, V1 clip, music) gets split.
+  // Every clip under the playhead gets split.
   const after = await clips(page).count();
-  expect(after).toBeGreaterThan(7);
+  expect(after).toBeGreaterThan(DEMO_CLIPS);
   await page.getByTitle('Undo (Ctrl+Z)').click();
-  await expect(clips(page)).toHaveCount(7);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
 });
 
 test('playback advances the playhead', async ({ page }) => {
@@ -61,10 +62,10 @@ test('edits are autosaved and restored after reload', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('save-state')).toHaveText(/Saved/);
   await page.getByTitle('Add title at playhead (T)').click();
-  await expect(clips(page)).toHaveCount(8);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS + 1);
   await expect(page.getByTestId('save-state')).toHaveText(/Saved/);
   await page.reload();
-  await expect(clips(page)).toHaveCount(8);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS + 1);
 });
 
 test('New project can be undone', async ({ page, isMobile }) => {
@@ -73,20 +74,20 @@ test('New project can be undone', async ({ page, isMobile }) => {
   await page.getByRole('button', { name: 'New', exact: true }).click();
   await expect(clips(page)).toHaveCount(0);
   await page.getByTitle('Undo (Ctrl+Z)').click();
-  await expect(clips(page)).toHaveCount(7);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
 });
 
 for (const format of ['webm', 'mp4'] as const) {
   test(`exports ${format} with video and audio`, async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop', 'export is the same on every viewport');
-    test.setTimeout(180_000);
+    test.setTimeout(400_000);
     await page.goto('/');
     await page.getByTestId('export-open').click();
     await page.getByRole('radio', { name: format.toUpperCase() }).check();
     await page.getByTestId('export-start').click();
     const video = page.getByTestId('export-video');
-    await expect(video).toBeVisible({ timeout: 170_000 });
-    // The exported file decodes and has the full timeline duration (16 s).
+    await expect(video).toBeVisible({ timeout: 390_000 });
+    // The exported file decodes and has the full timeline duration (27.5 s).
     const duration = await video.evaluate(
       (v: HTMLVideoElement) =>
         new Promise<number>((resolve) => {
@@ -94,8 +95,27 @@ for (const format of ['webm', 'mp4'] as const) {
           else v.addEventListener('loadedmetadata', () => resolve(v.duration), { once: true });
         }),
     );
-    expect(duration).toBeGreaterThan(15.5);
-    expect(duration).toBeLessThan(16.6);
+    expect(duration).toBeGreaterThan(27);
+    expect(duration).toBeLessThan(28.1);
     await expect(page.getByText(/audio /)).toBeVisible();
   });
 }
+
+test('project settings change frame rate and keep clips in time', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every viewport');
+  await page.goto('/');
+  await expect(page.getByTestId('settings-open')).toHaveText('1920×1080 · 24 fps');
+  // Park the playhead at 2 s.
+  await page.keyboard.press('Home');
+  for (let i = 0; i < 48; i++) await page.keyboard.press('ArrowRight');
+  await expect(timecode(page)).toHaveText('00:00:02:00');
+  await page.getByTestId('settings-open').click();
+  await page.getByRole('radio', { name: '30' }).check();
+  await page.getByLabel('Timeline size').selectOption('1280x720');
+  await page.getByTestId('settings-apply').click();
+  await expect(page.getByTestId('settings-open')).toHaveText('1280×720 · 30 fps');
+  await expect(timecode(page)).toHaveText('00:00:02:00');
+  await expect(page.locator('.tc-total')).toHaveText('00:00:27:15');
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await expect(page.getByTestId('settings-open')).toHaveText('1920×1080 · 24 fps');
+});
