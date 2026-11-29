@@ -21,6 +21,7 @@ import { Player } from '../engine/player.ts';
 import { FileMedia, probeFile, SyntheticMedia } from '../media/sources.ts';
 import { loadSaved, requestPersistence, saveMediaBlob, saveProject } from '../persist/autosave.ts';
 import { editorReducer, initEditor } from './editorState.ts';
+import { ExportDialog } from './ExportDialog.tsx';
 import { Icon } from './icons.tsx';
 import { MediaBin } from './MediaBin.tsx';
 import { Timeline, transitionName } from './Timeline.tsx';
@@ -47,6 +48,7 @@ export function App() {
   const clipboard = useRef<ClipboardData | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const timelineWrap = useRef<HTMLDivElement>(null);
+  const [exporting, setExporting] = useState(false);
   const [saveState, setSaveState] = useState<'restoring' | 'saved' | 'saving' | 'off'>('restoring');
 
   // Keep a decoder handle for every media item.
@@ -300,6 +302,17 @@ export function App() {
                   ? 'Saved in this browser'
                   : 'Autosave off'}
           </span>
+          <button
+            className="btn primary"
+            onClick={() => {
+              player.pause();
+              setExporting(true);
+            }}
+            disabled={committed.clips.length === 0}
+            data-testid="export-open"
+          >
+            <Icon name="export" size={16} /> Export
+          </button>
         </div>
       </header>
 
@@ -414,6 +427,8 @@ export function App() {
           onRemoveTrack={(id) => apply((p) => removeTrack(p, id))}
         />
       </div>
+
+      {exporting && <ExportDialog project={committed} media={player.media} onClose={() => setExporting(false)} />}
 
       {status && (
         <div className="toast" role="status">

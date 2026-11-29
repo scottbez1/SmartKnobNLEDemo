@@ -75,3 +75,27 @@ test('New project can be undone', async ({ page, isMobile }) => {
   await page.getByTitle('Undo (Ctrl+Z)').click();
   await expect(clips(page)).toHaveCount(7);
 });
+
+for (const format of ['webm', 'mp4'] as const) {
+  test(`exports ${format} with video and audio`, async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'export is the same on every viewport');
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await page.getByTestId('export-open').click();
+    await page.getByRole('radio', { name: format.toUpperCase() }).check();
+    await page.getByTestId('export-start').click();
+    const video = page.getByTestId('export-video');
+    await expect(video).toBeVisible({ timeout: 170_000 });
+    // The exported file decodes and has the full timeline duration (16 s).
+    const duration = await video.evaluate(
+      (v: HTMLVideoElement) =>
+        new Promise<number>((resolve) => {
+          if (v.readyState >= 1) resolve(v.duration);
+          else v.addEventListener('loadedmetadata', () => resolve(v.duration), { once: true });
+        }),
+    );
+    expect(duration).toBeGreaterThan(15.5);
+    expect(duration).toBeLessThan(16.6);
+    await expect(page.getByText(/audio /)).toBeVisible();
+  });
+}

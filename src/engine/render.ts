@@ -34,7 +34,7 @@ export async function renderFrame(
           if (layer.clip.kind !== 'media') return { layer, image: null };
           const src = media.get(layer.clip.mediaId);
           if (!src) return { layer, image: null };
-          const image = await src.getFrame(layer.sourceFrame / project.fps, exact).catch(() => null);
+          const image = await src.getFrame(layer.sourceFrame / project.fps, exact, layer.clip.id).catch(() => null);
           return { layer, image };
         }),
       ),

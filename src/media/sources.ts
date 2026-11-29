@@ -20,8 +20,11 @@ export type Drawable = CanvasImageSource & { width: number; height: number };
 
 export interface MediaSourceHandle {
   info: MediaInfo;
-  /** Frame for a source time in seconds. `exact` waits for an exact decode. */
-  getFrame(timeSec: number, exact: boolean): Promise<Drawable | null>;
+  /**
+   * Frame for a source time in seconds. `exact` waits for an exact decode.
+   * `laneKey` separates independent playheads into the same media (one per clip).
+   */
+  getFrame(timeSec: number, exact: boolean, laneKey?: string): Promise<Drawable | null>;
   /** Whole decoded audio track, or null if none. */
   getAudio(ctx: BaseAudioContext): Promise<AudioBuffer | null>;
   dispose(): void;
@@ -52,71 +55,98 @@ export async function probeFile(file: Blob, id: string, name: string, fps: numbe
   }
 }
 
+/** One sequential decoder. Each timeline clip gets its own, so two clips from the same file don't fight. */
+interface Lane {
+  sink: CanvasSink;
+  iter: AsyncGenerator<WrappedCanvas, void, unknown> | null;
+  current: WrappedCanvas | null;
+  next: WrappedCanvas | null;
+  busy: Promise<unknown>;
+  lastUsed: number;
+}
+
+const MAX_LANES = 4;
+
 export class FileMedia implements MediaSourceHandle {
   info: MediaInfo;
   private input: Input;
   private videoTrack: Promise<InputVideoTrack | null>;
-  private sink: Promise<CanvasSink | null>;
+  private lanes = new Map<string, Lane>();
   private audio: Promise<AudioBuffer | null> | null = null;
-  // Sequential playback iterator, restarted on seeks.
-  private iter: AsyncGenerator<WrappedCanvas, void, unknown> | null = null;
-  private iterStart = 0;
-  private current: WrappedCanvas | null = null;
-  private next: WrappedCanvas | null = null;
-  private busy: Promise<unknown> = Promise.resolve();
 
   constructor(info: MediaInfo, file: Blob) {
     this.info = info;
     this.input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
     this.videoTrack = info.hasVideo ? this.input.getPrimaryVideoTrack() : Promise.resolve(null);
-    this.sink = this.videoTrack.then((t) =>
-      t ? new CanvasSink(t, { poolSize: 4, width: Math.min(1280, t.squarePixelWidth) }) : null,
-    );
   }
 
-  getFrame(timeSec: number, exact: boolean): Promise<Drawable | null> {
-    // Serialize decoder access.
-    const run = this.busy.then(() => this.frameInner(timeSec, exact));
-    this.busy = run.catch(() => undefined);
+  private async lane(key: string): Promise<Lane | null> {
+    let lane = this.lanes.get(key);
+    if (!lane) {
+      const track = await this.videoTrack;
+      if (!track) return null;
+      lane = this.lanes.get(key); // may have been created while awaiting
+      if (!lane) {
+        lane = {
+          sink: new CanvasSink(track, { poolSize: 3, width: Math.min(1920, track.squarePixelWidth) }),
+          iter: null,
+          current: null,
+          next: null,
+          busy: Promise.resolve(),
+          lastUsed: 0,
+        };
+        this.lanes.set(key, lane);
+        this.evictLanes();
+      }
+    }
+    lane.lastUsed = performance.now();
+    return lane;
+  }
+
+  private evictLanes(): void {
+    while (this.lanes.size > MAX_LANES) {
+      let oldest: string | null = null;
+      for (const [k, l] of this.lanes) if (!oldest || l.lastUsed < this.lanes.get(oldest)!.lastUsed) oldest = k;
+      const l = this.lanes.get(oldest!)!;
+      void l.iter?.return();
+      this.lanes.delete(oldest!);
+    }
+  }
+
+  /**
+   * Frame at `t` seconds: the last decoded frame with timestamp <= t.
+   * Walking forward reuses one decoder; seeking backwards or far ahead restarts it.
+   */
+  async getFrame(t: number, _exact: boolean, laneKey = 'default'): Promise<Drawable | null> {
+    const lane = await this.lane(laneKey);
+    if (!lane) return null;
+    const run = lane.busy.then(() => this.step(lane, t));
+    lane.busy = run.catch(() => undefined);
     return run;
   }
 
-  private async frameInner(t: number, exact: boolean): Promise<Drawable | null> {
-    const sink = await this.sink;
-    if (!sink) return null;
-    if (exact) {
-      this.resetIter();
-      const w = await sink.getCanvas(t);
-      return (w?.canvas as Drawable) ?? null;
+  private async step(lane: Lane, t: number): Promise<Drawable | null> {
+    const cur = lane.current;
+    const restart = !lane.iter || !cur || t < cur.timestamp || t - cur.timestamp > 2;
+    if (restart) {
+      void lane.iter?.return();
+      lane.iter = lane.sink.canvases(t);
+      lane.next = null;
+      const first = await lane.iter.next();
+      lane.current = first.done ? null : first.value;
     }
-    // Playback path: walk forward with an iterator; restart on backwards or big jumps.
-    const cur = this.current;
-    if (!this.iter || t < this.iterStart || (cur && t < cur.timestamp) || (cur && t - cur.timestamp > 1.0)) {
-      this.resetIter();
-      this.iter = sink.canvases(t);
-      this.iterStart = t;
-      const first = await this.iter.next();
-      this.current = first.done ? null : first.value;
-    }
-    while (this.current) {
-      if (!this.next) {
-        const n = await this.iter!.next();
+    while (lane.current) {
+      if (!lane.next) {
+        const n = await lane.iter!.next();
         if (n.done) break;
-        this.next = n.value;
+        lane.next = n.value;
       }
-      if (this.next.timestamp <= t) {
-        this.current = this.next;
-        this.next = null;
+      if (lane.next.timestamp <= t + 1e-6) {
+        lane.current = lane.next;
+        lane.next = null;
       } else break;
     }
-    return (this.current?.canvas as Drawable) ?? null;
-  }
-
-  private resetIter(): void {
-    void this.iter?.return();
-    this.iter = null;
-    this.current = null;
-    this.next = null;
+    return (lane.current?.canvas as Drawable) ?? null;
   }
 
   getAudio(ctx: BaseAudioContext): Promise<AudioBuffer | null> {
@@ -145,7 +175,8 @@ export class FileMedia implements MediaSourceHandle {
   }
 
   dispose(): void {
-    this.resetIter();
+    for (const l of this.lanes.values()) void l.iter?.return();
+    this.lanes.clear();
     this.input.dispose();
   }
 }
