@@ -168,6 +168,7 @@ test.describe('pro editing', () => {
 
   test('up/down jump between edit points; J/K/L shuttle', async ({ page }) => {
     await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS); // app is mounted and listening
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowDown');
     await expect(timecode(page)).toHaveText('00:00:00:18'); // title starts
@@ -180,5 +181,53 @@ test.describe('pro editing', () => {
     await expect(page.locator('.viewer-speed')).toHaveText(/2×/);
     await page.keyboard.press('k');
     await expect(page.locator('.viewer-speed')).toHaveCount(0);
+  });
+});
+
+test.describe('timeline drawing', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse');
+
+  test('trimming shows a ghost of the full source clip', async ({ page }) => {
+    await page.goto('/');
+    const id = await page.locator('[data-track="V1"] [data-testid="clip"]').nth(2).getAttribute('data-clip-id');
+    const clip = page.locator(`[data-clip-id="${id}"]`);
+    const b = (await clip.boundingBox())!;
+    await clip.click({ position: { x: b.width / 2, y: b.height / 2 } });
+    const h = (await clip.locator('[data-handle="trimEnd"]').boundingBox())!;
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(h.x + h.width / 2 - 30, h.y + h.height / 2, { steps: 5 });
+    // Ghost for the picture and its linked sound; 8 s source vs a 4 s clip.
+    const ghosts = page.getByTestId('trim-ghost');
+    await expect(ghosts).toHaveCount(2);
+    const g = (await ghosts.first().boundingBox())!;
+    expect(g.width / b.width).toBeCloseTo(2, 1);
+    await page.mouse.up();
+    await expect(ghosts).toHaveCount(0);
+  });
+
+  test('transitions are drawn to scale, centered on the cut', async ({ page }) => {
+    await page.goto('/');
+    // Burrow has a 24-frame cross dissolve at the cut at frame 108.
+    const burrow = page.locator('[data-track="V1"] [data-testid="clip"]').nth(1);
+    const cut = (await burrow.boundingBox())!.x;
+    const v1 = page.locator('[data-track="V1"] .tl-trans').first();
+    const t = (await v1.boundingBox())!;
+    const clipW = (await burrow.boundingBox())!.width; // 120 frames
+    const pxPerFrame = clipW / 120;
+    expect(t.width / pxPerFrame).toBeCloseTo(24, 0);
+    expect(t.x + t.width / 2).toBeCloseTo(cut, 0);
+  });
+
+  test('Ctrl+wheel zooms around the cursor', async ({ page }) => {
+    await page.goto('/');
+    const clip = page.locator('[data-track="V1"] [data-testid="clip"]').nth(2);
+    const w0 = (await clip.boundingBox())!.width;
+    const tl = (await page.getByTestId('timeline').boundingBox())!;
+    await page.mouse.move(tl.x + tl.width / 2, tl.y + 100);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect.poll(async () => (await clip.boundingBox())!.width).toBeGreaterThan(w0 * 2);
   });
 });

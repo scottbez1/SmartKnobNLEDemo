@@ -564,6 +564,7 @@ export function App() {
           linked={linked}
           tool={tool}
           onSeek={(f) => player.seek(f)}
+          onZoom={(z) => setZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)))}
           onSelect={select}
           onBlade={doBlade}
           onPreview={(p) => dispatch({ type: 'preview', project: p })}

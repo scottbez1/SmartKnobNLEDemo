@@ -35,7 +35,7 @@ A browser-based video editor (non-linear editor) that you can drive with a
 | Delete | Delete selected clips |
 | Ctrl+C / Ctrl+V | Copy / paste at the playhead |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
-| - / = | Zoom out / in |
+| - / = | Zoom out / in (also pinch on touch, trackpad pinch or Ctrl+scroll) |
 
 ## Running it
 

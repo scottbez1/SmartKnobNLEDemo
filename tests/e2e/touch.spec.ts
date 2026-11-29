@@ -70,3 +70,27 @@ test('playhead never goes before zero when audio starts late (iOS)', async ({ pa
   // It kept moving forward.
   expect(xs[xs.length - 1]).toBeGreaterThan(xs[0]);
 });
+
+test.describe('pinch', () => {
+  test.skip(({ isMobile }) => !isMobile, 'phone only');
+
+  test('two-finger pinch zooms the timeline around the fingers', async ({ page }) => {
+    await page.goto('/');
+    const clip = await clipById(page, 'V1', 2);
+    const w0 = (await clip.boundingBox())!.width;
+    const tl = (await page.getByTestId('timeline').boundingBox())!;
+    const y = tl.y + 120;
+    const cx = tl.x + tl.width * 0.6;
+    const cdp = await page.context().newCDPSession(page);
+    const pts = (d: number) => [
+      { x: cx - d, y, id: 1 },
+      { x: cx + d, y, id: 2 },
+    ];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(30) });
+    for (let d = 30; d <= 90; d += 10) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(d) });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    // Spread 60 px -> 180 px: about 3x wider.
+    await expect.poll(async () => (await clip.boundingBox())!.width / w0).toBeGreaterThan(2.5);
+    expect((await clip.boundingBox())!.width / w0).toBeLessThan(3.5);
+  });
+});

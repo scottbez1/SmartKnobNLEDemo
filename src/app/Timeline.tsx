@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent as RPointerEvent,
+} from 'react';
 import { transitionWindow } from '../core/compose.ts';
 import {
   clipTrackKind,
@@ -36,6 +44,8 @@ interface Props {
   linked: boolean;
   tool: Tool;
   onSeek(frame: number): void;
+  /** Request a new zoom (px per frame); the caller clamps it. */
+  onZoom(zoom: number): void;
   /** Select clips (the caller adds linked partners). */
   onSelect(ids: string[]): void;
   onBlade(clipId: string, frame: number): void;
@@ -75,6 +85,8 @@ export function Timeline(props: Props) {
   const [snapLine, setSnapLine] = useState<number | null>(null);
   const [bladeHover, setBladeHover] = useState<number | null>(null);
   const [headW, setHeadW] = useState(120);
+  /** Clips whose full source length is shown as a ghost while trimming. */
+  const [trimGhost, setTrimGhost] = useState<string[] | null>(null);
   // Re-render as thumbnails and waveforms arrive.
   useSyncExternalStore(visuals.subscribe, visuals.getVersion);
 
@@ -95,6 +107,97 @@ export function Timeline(props: Props) {
     const ro = new ResizeObserver(read);
     ro.observe(el);
     return () => ro.disconnect();
+  }, []);
+
+  // -- zoom: pinch, trackpad and Ctrl+wheel ----------------------------------
+
+  /** Frame to keep under a screen x after the next zoom change. */
+  const zoomAnchor = useRef<{ frame: number; offset: number } | null>(null);
+  const live = useRef({ zoom, playhead, headW, onZoom: props.onZoom, cancel: () => {} });
+  live.current = { zoom, playhead, headW, onZoom: props.onZoom, cancel: () => onClipCancel() };
+  const prevZoom = useRef(zoom);
+
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const before = prevZoom.current;
+    prevZoom.current = zoom;
+    if (!el || before === zoom) return;
+    let anchor = zoomAnchor.current;
+    zoomAnchor.current = null;
+    if (!anchor) {
+      // Buttons, slider, keys: keep the playhead where it is on screen if visible.
+      const offset = playhead * before - el.scrollLeft;
+      const view = el.clientWidth - headW;
+      anchor = { frame: playhead, offset: offset >= 0 && offset <= view ? offset : view / 2 };
+    }
+    el.scrollLeft = Math.max(0, anchor.frame * zoom - anchor.offset);
+  }, [zoom]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const at = (clientX: number) => {
+      const rect = el.getBoundingClientRect();
+      const offset = clientX - rect.left - live.current.headW;
+      return { frame: (offset + el.scrollLeft) / live.current.zoom, offset };
+    };
+    const zoomTo = (z: number, clientX: number) => {
+      zoomAnchor.current = at(clientX);
+      live.current.onZoom(z);
+    };
+
+    let pinch: { d0: number; z0: number } | null = null;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const mid = (t: TouchList) => (t[0].clientX + t[1].clientX) / 2;
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      live.current.cancel(); // a second finger ends any clip drag
+      pinch = { d0: Math.max(10, dist(e.touches)), z0: live.current.zoom };
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      if (!pinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      zoomTo(pinch.z0 * (dist(e.touches) / pinch.d0), mid(e.touches));
+    };
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) pinch = null;
+    };
+    // Trackpad pinch arrives as Ctrl+wheel in most browsers.
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomTo(live.current.zoom * Math.exp(-e.deltaY * 0.01), e.clientX);
+    };
+    // Safari's own gesture events (trackpad pinch on macOS; also fired on iOS).
+    let gz0 = 0;
+    const onGestureStart = (e: Event) => {
+      e.preventDefault();
+      gz0 = live.current.zoom;
+    };
+    const onGestureChange = (e: Event) => {
+      e.preventDefault();
+      if (pinch) return; // iOS: the touch handlers already zoom
+      const g = e as Event & { scale: number; clientX: number };
+      zoomTo(gz0 * g.scale, g.clientX);
+    };
+    const opts = { passive: false } as const;
+    el.addEventListener('touchstart', onTouchStart, opts);
+    el.addEventListener('touchmove', onTouchMove, opts);
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    el.addEventListener('wheel', onWheel, opts);
+    el.addEventListener('gesturestart', onGestureStart, opts);
+    el.addEventListener('gesturechange', onGestureChange, opts);
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('gesturestart', onGestureStart);
+      el.removeEventListener('gesturechange', onGestureChange);
+    };
   }, []);
 
   // Keep the playhead in view during playback.
@@ -163,6 +266,7 @@ export function Timeline(props: Props) {
     if (!d.moved) {
       d.moved = true;
       if (!selected.has(d.clip.id)) props.onSelect([d.clip.id]);
+      if (d.mode !== 'move') setTrimGhost(props.linked ? withLinked(base, [d.clip.id]) : [d.clip.id]);
     }
     const threshold = SNAP_PX / zoom;
     const c = d.clip;
@@ -219,6 +323,7 @@ export function Timeline(props: Props) {
     if (!d || d.pointerId !== e.pointerId) return;
     dragRef.current = null;
     setSnapLine(null);
+    setTrimGhost(null);
     if (d.moved) props.onCommitPreview();
     else props.onSelect([clip.id]);
   };
@@ -228,6 +333,7 @@ export function Timeline(props: Props) {
     if (!dragRef.current) return;
     dragRef.current = null;
     setSnapLine(null);
+    setTrimGhost(null);
     props.onPreview(null);
   };
 
@@ -293,6 +399,10 @@ export function Timeline(props: Props) {
               onRemove={() => props.onRemoveTrack(t.id)}
             />
             <div className={t.hidden ? 'tl-lane hidden' : 'tl-lane'} style={{ width }} onClick={onLaneClick}>
+              {trimGhost &&
+                project.clips
+                  .filter((c) => c.trackId === t.id && trimGhost.includes(c.id))
+                  .map((c) => <TrimGhost key={`ghost-${c.id}`} clip={c} project={project} zoom={zoom} />)}
               {project.clips
                 .filter((c) => c.trackId === t.id)
                 .map((c) => (
@@ -485,6 +595,23 @@ function Waveform(props: { peaks: Float32Array; perSec: number; fromSec: number;
     }
   }, [peaks, perSec, fromSec, seconds, cssW]);
   return <canvas ref={ref} className="wave" style={{ width: cssW }} />;
+}
+
+/** The clip's whole source media, drawn behind it while trimming. */
+function TrimGhost({ clip, project, zoom }: { clip: Clip; project: Project; zoom: number }) {
+  if (clip.kind !== 'media') return null;
+  const m = project.media[clip.mediaId];
+  if (!m) return null;
+  const start = clip.start - clip.sourceIn;
+  return (
+    <span
+      className="tl-ghost"
+      data-testid="trim-ghost"
+      style={{ transform: `translateX(${start * zoom}px)`, width: m.durationFrames * zoom }}
+    >
+      <span className="tl-ghost-label">{m.name} · full length</span>
+    </span>
+  );
 }
 
 function TransitionView({ clip, project, zoom }: { clip: Clip; project: Project; zoom: number }) {
