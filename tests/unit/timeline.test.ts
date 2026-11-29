@@ -1,0 +1,168 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  addClip,
+  addTrack,
+  copyClips,
+  deleteClips,
+  editPoints,
+  emptyProject,
+  isTrackAudible,
+  moveClipTo,
+  moveClips,
+  pasteClips,
+  removeTrack,
+  snapFrame,
+  splitAt,
+  splitClip,
+  totalFrames,
+  trimClip,
+  updateTrack,
+} from '../../src/core/timeline.ts';
+import { canRedo, commit, createHistory, redo, undo } from '../../src/core/history.ts';
+import type { Clip, MediaClip, Project } from '../../src/core/types.ts';
+
+function setup(): { p: Project; v1: string; a1: string } {
+  let p = emptyProject();
+  p = {
+    ...p,
+    media: {
+      vid: { id: 'vid', name: 'v.mp4', mimeType: 'video/mp4', durationFrames: 300, hasVideo: true, hasAudio: true },
+      aud: { id: 'aud', name: 'a.mp3', mimeType: 'audio/mpeg', durationFrames: 600, hasVideo: false, hasAudio: true },
+    },
+  };
+  return { p, v1: p.tracks[0].id, a1: p.tracks[1].id };
+}
+
+function media(id: string, trackId: string, start: number, duration: number, sourceIn = 0): MediaClip {
+  return { id, kind: 'media', mediaId: 'vid', trackId, start, duration, sourceIn };
+}
+
+const byId = (p: Project, id: string): Clip => p.clips.find((c) => c.id === id)!;
+const onTrack = (p: Project, t: string) =>
+  p.clips.filter((c) => c.trackId === t).sort((a, b) => a.start - b.start);
+
+test('addClip overwrites overlapping clips', () => {
+  let { p, v1 } = setup();
+  p = addClip(p, media('a', v1, 0, 100));
+  p = addClip(p, media('b', v1, 40, 20));
+  const clips = onTrack(p, v1);
+  assert.deepEqual(
+    clips.map((c) => [c.start, c.duration, (c as MediaClip).sourceIn]),
+    [
+      [0, 40, 0],
+      [40, 20, 0],
+      [60, 40, 60],
+    ],
+  );
+  assert.equal(totalFrames(p), 100);
+});
+
+test('moveClipTo moves across tracks of the same kind only', () => {
+  let { p, v1, a1 } = setup();
+  p = addTrack(p, 'video');
+  const v2 = p.tracks[0].id;
+  p = addClip(p, media('a', v1, 0, 50));
+  p = moveClipTo(p, 'a', 10, v2);
+  assert.equal(byId(p, 'a').trackId, v2);
+  assert.equal(byId(p, 'a').start, 10);
+  // Video clip cannot go onto an audio track.
+  p = moveClipTo(p, 'a', 20, a1);
+  assert.equal(byId(p, 'a').trackId, v2);
+  assert.equal(byId(p, 'a').start, 20);
+});
+
+test('moveClips clamps at frame 0 and overwrites', () => {
+  let { p, v1 } = setup();
+  p = addClip(p, media('a', v1, 10, 20));
+  p = addClip(p, media('b', v1, 50, 20));
+  p = moveClips(p, ['a', 'b'], -100);
+  assert.equal(byId(p, 'a').start, 0);
+  assert.equal(byId(p, 'b').start, 40);
+  p = moveClips(p, ['b'], -30); // b to 10..30 overlaps a (0..20)
+  assert.equal(byId(p, 'a').duration, 10);
+});
+
+test('trimClip respects neighbors and source length', () => {
+  let { p, v1 } = setup();
+  p = addClip(p, media('a', v1, 0, 50));
+  p = addClip(p, media('b', v1, 100, 50, 20));
+  p = trimClip(p, 'a', 'end', 1000);
+  assert.equal(byId(p, 'a').duration, 100); // stopped by b
+  p = trimClip(p, 'b', 'start', 0);
+  // b can extend back by sourceIn (20) only, and also not past a's end (100)
+  assert.equal(byId(p, 'b').start, 100);
+  p = deleteClips(p, ['a']);
+  p = trimClip(p, 'b', 'start', 0);
+  assert.equal(byId(p, 'b').start, 80);
+  assert.equal((byId(p, 'b') as MediaClip).sourceIn, 0);
+  p = trimClip(p, 'b', 'end', 10_000);
+  assert.equal(byId(p, 'b').duration, 300); // full source
+  p = trimClip(p, 'b', 'start', 10_000);
+  assert.equal(byId(p, 'b').duration, 1); // never below 1 frame
+});
+
+test('splitClip and razor', () => {
+  let { p, v1, a1 } = setup();
+  p = addClip(p, media('a', v1, 0, 100));
+  p = addClip(p, { id: 'x', kind: 'media', mediaId: 'aud', trackId: a1, start: 0, duration: 100, sourceIn: 5 });
+  assert.equal(splitClip(p, 'a', 0), p);
+  p = splitAt(p, 30);
+  assert.equal(p.clips.length, 4);
+  const audio = onTrack(p, a1) as MediaClip[];
+  assert.deepEqual(audio.map((c) => [c.start, c.duration, c.sourceIn]), [
+    [0, 30, 5],
+    [30, 70, 35],
+  ]);
+});
+
+test('copy/paste keeps relative layout and creates new ids', () => {
+  let { p, v1 } = setup();
+  p = addClip(p, media('a', v1, 10, 10));
+  p = addClip(p, media('b', v1, 30, 10));
+  const cb = copyClips(p, ['a', 'b'])!;
+  const r = pasteClips(p, cb, 100);
+  assert.equal(r.ids.length, 2);
+  assert.deepEqual(
+    r.ids.map((id) => byId(r.project, id).start),
+    [100, 120],
+  );
+  assert.equal(totalFrames(r.project), 130);
+});
+
+test('editPoints and snapping', () => {
+  let { p, v1, a1 } = setup();
+  p = addClip(p, media('a', v1, 10, 20));
+  p = addClip(p, { id: 'x', kind: 'media', mediaId: 'aud', trackId: a1, start: 5, duration: 50, sourceIn: 0 });
+  assert.deepEqual(editPoints(p), [0, 5, 10, 30, 55]);
+  assert.deepEqual(editPoints(p, ['x']), [0, 10, 30, 55]);
+  assert.equal(snapFrame(28, [0, 10, 30], 3), 30);
+  assert.equal(snapFrame(20, [0, 10, 30], 3), 20);
+});
+
+test('tracks: add/remove/solo', () => {
+  let { p, a1 } = setup();
+  p = addTrack(p, 'audio');
+  const a2 = p.tracks[p.tracks.length - 1].id;
+  p = addClip(p, { id: 'x', kind: 'media', mediaId: 'aud', trackId: a1, start: 0, duration: 10, sourceIn: 0 });
+  p = updateTrack(p, a2, { solo: true });
+  assert.equal(isTrackAudible(p, p.tracks.find((t) => t.id === a1)!), false);
+  p = removeTrack(p, a1);
+  assert.equal(p.clips.length, 0);
+});
+
+test('history undo/redo', () => {
+  let h = createHistory(1);
+  h = commit(h, 2);
+  h = commit(h, 3);
+  h = undo(h);
+  assert.equal(h.present, 2);
+  assert.ok(canRedo(h));
+  h = redo(h);
+  assert.equal(h.present, 3);
+  h = undo(undo(h));
+  h = commit(h, 9);
+  assert.equal(h.present, 9);
+  assert.equal(canRedo(h), false);
+  assert.equal(undo(h).present, 1);
+});

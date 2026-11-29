@@ -1,0 +1,9 @@
+{
+  "name": "smartknob-nle-demo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --test \"tests/unit/*.test.ts\""
+  }
+}

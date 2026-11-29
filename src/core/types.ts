@@ -1,0 +1,70 @@
+// Core timeline data model. All positions and durations are in frames.
+
+export type TrackKind = 'video' | 'audio';
+
+export interface Track {
+  id: string;
+  kind: TrackKind;
+  name: string;
+  muted: boolean;
+  solo: boolean;
+  hidden: boolean;
+}
+
+export type TransitionType = 'dissolve' | 'dipBlack' | 'dipWhite';
+
+export interface Transition {
+  type: TransitionType;
+  /** Length in frames. Centered on the clip's in-point. */
+  duration: number;
+}
+
+interface ClipBase {
+  id: string;
+  trackId: string;
+  /** Timeline frame where the clip begins. */
+  start: number;
+  /** Length on the timeline, in frames. */
+  duration: number;
+  /** Optional transition at the clip's in-point. */
+  transitionIn?: Transition;
+}
+
+export interface MediaClip extends ClipBase {
+  kind: 'media';
+  mediaId: string;
+  /** Frame offset into the source media. */
+  sourceIn: number;
+}
+
+export interface TextClip extends ClipBase {
+  kind: 'text';
+  text: string;
+}
+
+export type Clip = MediaClip | TextClip;
+
+export interface MediaInfo {
+  id: string;
+  name: string;
+  mimeType: string;
+  /** Source length in project frames. */
+  durationFrames: number;
+  hasVideo: boolean;
+  hasAudio: boolean;
+  width?: number;
+  height?: number;
+}
+
+export interface Project {
+  fps: number;
+  width: number;
+  height: number;
+  tracks: Track[];
+  clips: Clip[];
+  media: Record<string, MediaInfo>;
+}
+
+export function clipEnd(c: Clip): number {
+  return c.start + c.duration;
+}
