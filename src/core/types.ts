@@ -54,6 +54,21 @@ export interface MediaInfo {
   hasAudio: boolean;
   width?: number;
   height?: number;
+  source: MediaSourceSpec;
+}
+
+export type MediaSourceSpec = { type: 'file' } | { type: 'synthetic'; preset: SyntheticPreset };
+
+/** Parameters for procedurally generated demo media. */
+export interface SyntheticPreset {
+  /** Base hue in degrees. */
+  hue: number;
+  label: string;
+  pattern: 'bars' | 'orbit' | 'waves' | 'grid';
+  /** Tone frequency in Hz for generated audio; omit for silence. */
+  toneHz?: number;
+  /** For audio-only media: a simple melody (Hz per beat). */
+  melody?: number[];
 }
 
 export interface Project {

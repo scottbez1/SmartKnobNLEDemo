@@ -178,9 +178,11 @@ export function moveClips(
   }));
   if (delta === 0 && (!allFit || trackDelta === 0)) return p;
 
-  let rest = p.clips.filter((c) => !set.has(c.id));
-  for (const m of moved) rest = clearRange(rest, m.trackId, m.start, clipEnd(m));
-  return { ...p, clips: [...rest, ...moved] };
+  // Keep array order stable so the UI doesn't reorder elements mid-drag.
+  const byId = new Map(moved.map((m) => [m.id, m]));
+  let clips = p.clips.map((c) => byId.get(c.id) ?? c);
+  for (const m of moved) clips = clearRange(clips, m.trackId, m.start, clipEnd(m), set);
+  return { ...p, clips };
 }
 
 /** Move one clip to an absolute start frame and track. */
@@ -191,13 +193,14 @@ export function moveClipTo(p: Project, id: string, start: number, trackId: strin
   if (!target || target.kind !== clipTrackKind(p, c)) trackId = c.trackId;
   const moved = { ...c, start: Math.max(0, start), trackId };
   if (moved.start === c.start && moved.trackId === c.trackId) return p;
-  const rest = clearRange(
-    p.clips.filter((x) => x.id !== id),
+  const clips = clearRange(
+    p.clips.map((x) => (x.id === id ? moved : x)),
     moved.trackId,
     moved.start,
     clipEnd(moved),
+    new Set([id]),
   );
-  return { ...p, clips: [...rest, moved] };
+  return { ...p, clips };
 }
 
 /** Limits a trim edge can reach: neighbors on the track and source length. */

@@ -27,8 +27,8 @@ function setup(): { p: Project; v1: string; a1: string } {
   p = {
     ...p,
     media: {
-      vid: { id: 'vid', name: 'v.mp4', mimeType: 'video/mp4', durationFrames: 300, hasVideo: true, hasAudio: true },
-      aud: { id: 'aud', name: 'a.mp3', mimeType: 'audio/mpeg', durationFrames: 600, hasVideo: false, hasAudio: true },
+      vid: { id: 'vid', name: 'v.mp4', mimeType: 'video/mp4', durationFrames: 300, hasVideo: true, hasAudio: true, source: { type: 'file' } },
+      aud: { id: 'aud', name: 'a.mp3', mimeType: 'audio/mpeg', durationFrames: 600, hasVideo: false, hasAudio: true, source: { type: 'file' } },
     },
   };
   return { p, v1: p.tracks[0].id, a1: p.tracks[1].id };
