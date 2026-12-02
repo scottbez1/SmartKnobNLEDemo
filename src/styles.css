@@ -759,6 +759,12 @@ button:disabled {
   border-color: var(--solo);
   color: #1a1600;
 }
+.flag.snap-off {
+  color: var(--faint);
+  background:
+    linear-gradient(to top right, transparent calc(50% - 1px), var(--danger) 50%, transparent calc(50% + 1px)),
+    var(--panel-2);
+}
 .flag.del {
   margin-left: auto;
   border-color: transparent;
@@ -1125,7 +1131,7 @@ button:disabled {
 /* ---------- phones ---------- */
 @media (max-width: 720px) {
   :root {
-    --head-w: 76px;
+    --head-w: 90px;
     --viewer-max-h: 34vh;
   }
   .topbar {
@@ -1249,8 +1255,11 @@ button:disabled {
     font-size: 9px;
   }
   .flag {
-    width: 21px;
+    width: 18px;
     height: 20px;
+  }
+  .tl-flags {
+    gap: 2px;
   }
 }
 

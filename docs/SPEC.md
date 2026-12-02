@@ -24,10 +24,11 @@ Reference: `software/js/packages/example-webserial-timeline/src/App.tsx` in `sco
 | Mode | text | Positions | Width | Detent | Snap | Other |
 |---|---|---|---|---|---|---|
 | Scroll | `SKDEMO_Scroll` | 0…round((totalFrames−1)·zoomPxPerFrame/5) | 8° | 3 | 0.7 | Magnetic `detent_positions` = 5 nearest edit points. Hue 0 |
-| Frames | `SKDEMO_Frames` | 0…totalFrames−1 (1 frame/position) | 1.8° | 1 | 1.1 | Hue 120°·255/360 |
+| Frames | `SKDEMO_Frames` | 0…totalFrames−1 (1 frame/position) | zoom-scaled (see below) | 1 | 1.1 | Hue 120°·255/360 |
 | Speed | `SKDEMO_Speed` | −6…+6, with the min/max closed to 0 at the timeline start/end | 30° | 1 | 0.5 | `snap_point_bias` 0.4; hue 240°·255/360 |
 
 - **Scroll:** 5 timeline-pixels per knob position, so it depends on zoom. On a zoom change, re-send position, sub-position and max position, and bump `position_nonce`. Detents go on **the clip edges of all tracks**, plus timeline start and end. On a detent position, the playhead jumps to the exact edit frame.
+- **Frames:** detent width scales with timeline zoom: 0.6° per timeline pixel per frame, clamped to 1.2°–15° (was a fixed 1.8°; changed on request 2026-12). A zoom change re-sends the config with a new `position_nonce`.
 - **Speed:** normalized = pos + sign(sub)·lerp(|sub|, 0.1→0.9 ⇒ 0→1); speed = sign·2^(|n|−1), truncated to 0.1. Playback is advanced on a 20 ms tick. Reverse playback uses **seek-stepping** (step the playhead back and seek the decoders).
 - **States to ignore:** a state whose `config.text` doesn't match the current mode.
 

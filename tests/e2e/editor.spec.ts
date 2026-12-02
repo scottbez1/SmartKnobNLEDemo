@@ -396,3 +396,44 @@ test('no environment warning on localhost', async ({ page }) => {
   await expect(clips(page)).toHaveCount(DEMO_CLIPS);
   await expect(page.getByTestId('env-banner')).toHaveCount(0);
 });
+
+test.describe('small improvements', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse and keys');
+
+  test("turning off a track's snapping stops its clips snapping and being snap targets", async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const v1 = page.locator('[data-track="V1"]');
+    const snapBtn = v1.getByTestId('track-snap');
+    await expect(snapBtn).toHaveAttribute('aria-pressed', 'true');
+    await snapBtn.click();
+    await expect(snapBtn).toHaveAttribute('aria-pressed', 'false');
+    // Drag a V1 clip a few pixels: with snapping off on V1 it lands exactly where dropped.
+    const clip = v1.getByTestId('clip').nth(2);
+    const id = await clip.getAttribute('data-clip-id');
+    const c = page.locator(`[data-clip-id="${id}"]`);
+    const b = (await c.boundingBox())!;
+    await c.click({ position: { x: b.width / 2, y: b.height / 2 } });
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2 + 7, b.y + b.height / 2, { steps: 4 });
+    await expect(page.locator('.tl-snap')).toHaveCount(0);
+    await page.mouse.up();
+  });
+
+  test('the timeline scrolls to keep the playhead in view', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    // Zoom far in, then jump to the end: the timeline must follow.
+    for (let i = 0; i < 6; i++) await page.keyboard.press('=');
+    const tl = page.getByTestId('timeline');
+    await page.keyboard.press('Home');
+    const s0 = await tl.evaluate((el) => el.scrollLeft);
+    await page.keyboard.press('End');
+    await expect.poll(() => tl.evaluate((el) => el.scrollLeft)).toBeGreaterThan(s0 + 500);
+    const head = (await page.locator('.tl-playhead').boundingBox())!;
+    const box = (await tl.boundingBox())!;
+    expect(head.x).toBeGreaterThan(box.x);
+    expect(head.x).toBeLessThan(box.x + box.width);
+  });
+});

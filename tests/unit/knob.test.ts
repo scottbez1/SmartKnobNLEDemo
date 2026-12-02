@@ -184,3 +184,21 @@ test('zoom changes and UI seeks re-send position with a new nonce', () => {
   h.k.update(h.ctx);
   assert.equal(h.configs.length, count);
 });
+
+test('Frames mode detent width follows zoom', async () => {
+  const { frameDetentDegrees } = await import('../../src/smartknob/modes.ts');
+  assert.equal(frameDetentDegrees(3), 1.8);
+  assert.equal(frameDetentDegrees(0.1), 1.2); // floor
+  assert.equal(frameDetentDegrees(100), 15); // ceiling
+  const h = harness({ zoom: 3 });
+  h.k.start(h.ctx);
+  h.state(0, 0, 1);
+  h.state(0, 0, 2); // → frames
+  const w0 = h.last().positionWidthRadians!;
+  assert.ok(Math.abs(w0 - (1.8 * Math.PI) / 180) < 1e-9);
+  const n0 = h.last().positionNonce!;
+  h.ctx.zoom = 12;
+  h.k.update(h.ctx);
+  assert.ok(Math.abs(h.last().positionWidthRadians! - (7.2 * Math.PI) / 180) < 1e-9);
+  assert.equal(h.last().positionNonce, (n0 + 1) % 256);
+});

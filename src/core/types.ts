@@ -9,6 +9,8 @@ export interface Track {
   muted: boolean;
   solo: boolean;
   hidden: boolean;
+  /** Snapping for this track (unset = on): its clips snap and act as snap targets. */
+  snap?: boolean;
 }
 
 export type TransitionType = 'dissolve' | 'dipBlack' | 'dipWhite';

@@ -65,6 +65,16 @@ export function detentFrame(
   return editFrames.find((f) => frameToScrollPosition(f, zoomPxPerFrame).position === position);
 }
 
+/**
+ * Frames mode detent width: wider when zoomed in, so one click matches how big
+ * a frame looks on the timeline. 0.6° per timeline pixel, kept between 1.2°
+ * (finest the knob resolves comfortably) and 15°.
+ */
+export const FRAME_DEG_PER_PX = 0.6;
+export function frameDetentDegrees(zoomPxPerFrame: number): number {
+  return Math.round(Math.min(15, Math.max(1.2, zoomPxPerFrame * FRAME_DEG_PER_PX)) * 10) / 10;
+}
+
 export const SPEED_MAX = 6;
 
 /** Speed-mode bounds: closed to 0 at the timeline start/end. */

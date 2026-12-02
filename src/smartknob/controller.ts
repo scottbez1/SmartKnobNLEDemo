@@ -5,6 +5,7 @@ import type { SmartKnobConfig, SmartKnobState } from './client.ts';
 import {
   MODE_TEXT,
   detentFrame,
+  frameDetentDegrees,
   frameToScrollPosition,
   modeFromText,
   nearestDetents,
@@ -152,7 +153,7 @@ export class KnobController {
     } else if (this.mode === 'scroll') {
       const at = frameToScrollPosition(ctx.playhead, ctx.zoom).position;
       this.config = { ...this.config, detentPositions: nearestDetents(this.detentFrames(ctx), at, ctx.zoom) };
-    } else if (this.mode === 'frames' && (outsideSeek || lengthChanged)) {
+    } else if (this.mode === 'frames' && (outsideSeek || lengthChanged || zoomChanged)) {
       this.positionNonce = (this.positionNonce + 1) % 256;
       this.config = this.buildConfig(ctx, true);
       this.knobFrame = Math.round(ctx.playhead);
@@ -199,7 +200,7 @@ export class KnobController {
           positionNonce: nonce,
           minPosition: 0,
           maxPosition: ctx.totalFrames - 1,
-          positionWidthRadians: deg(1.8),
+          positionWidthRadians: deg(frameDetentDegrees(ctx.zoom)),
           detentStrengthUnit: 1,
           endstopStrengthUnit: 1,
           snapPoint: 1.1,

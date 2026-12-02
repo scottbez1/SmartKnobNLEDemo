@@ -152,7 +152,7 @@ export function App() {
   // Fit the whole timeline on first load and when a new project loads.
   const fitZoom = useCallback((p: Project) => {
     const w = timelineWrap.current?.clientWidth ?? 800;
-    const head = w <= 720 ? 76 : 120;
+    const head = w <= 720 ? 90 : 120;
     setZoom(Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, (w - head - 24) / (totalFrames(p) * 1.05))));
   }, []);
   useEffect(() => fitZoom(committed), []); // eslint-disable-line react-hooks/exhaustive-deps

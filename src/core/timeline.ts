@@ -123,7 +123,7 @@ export function removeTrack(p: Project, trackId: string): Project {
 export function updateTrack(
   p: Project,
   trackId: string,
-  patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'name'>>,
+  patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'name' | 'snap'>>,
 ): Project {
   return { ...p, tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) };
 }
@@ -453,11 +453,15 @@ export function pasteClips(
 // Edit points & snapping
 
 /** Sorted unique edit points: timeline start/end and every clip edge. */
-export function editPoints(p: Project, excludeIds: Iterable<string> = []): number[] {
+export function editPoints(
+  p: Project,
+  excludeIds: Iterable<string> = [],
+  include: (c: Clip) => boolean = () => true,
+): number[] {
   const ex = new Set(excludeIds);
   const pts = new Set<number>([0, totalFrames(p)]);
   for (const c of p.clips) {
-    if (ex.has(c.id)) continue;
+    if (ex.has(c.id) || !include(c)) continue;
     pts.add(c.start);
     pts.add(clipEnd(c));
   }

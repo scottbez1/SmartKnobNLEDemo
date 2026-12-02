@@ -54,7 +54,7 @@ interface Props {
   onBlade(clipId: string, frame: number): void;
   onPreview(p: Project | null): void;
   onCommitPreview(): void;
-  onTrackChange(id: string, patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden'>>): void;
+  onTrackChange(id: string, patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'snap'>>): void;
   onRemoveTrack(id: string): void;
   selectedTransition: TransitionRef | null;
   onSelectTransition(ref: TransitionRef | null): void;
@@ -205,14 +205,23 @@ export function Timeline(props: Props) {
     };
   }, []);
 
-  // Keep the playhead in view during playback.
+  // Follow the playhead whenever it moves off screen: playback, the knob,
+  // keys and edit jumps. Only playhead moves trigger this, so scrolling the
+  // timeline by hand (or zooming) doesn't snap it back.
+  const followRef = useRef({ zoom, headW, playing });
+  followRef.current = { zoom, headW, playing };
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el || !playing) return;
-    const x = playhead * zoom;
-    const view = el.clientWidth - headW;
-    if (x < el.scrollLeft || x > el.scrollLeft + view - 24) el.scrollLeft = Math.max(0, x - view * 0.25);
-  }, [playhead, playing, zoom, headW]);
+    if (!el) return;
+    const { zoom: z, headW: hw, playing: isPlaying } = followRef.current;
+    const x = playhead * z;
+    const view = el.clientWidth - hw;
+    const margin = Math.min(40, view * 0.1);
+    if (x >= el.scrollLeft + margin && x <= el.scrollLeft + view - margin) return;
+    // While playing, page so the playhead re-enters near the left edge; otherwise center it.
+    const forward = x > el.scrollLeft;
+    el.scrollLeft = Math.max(0, isPlaying ? (forward ? x - view * 0.15 : x - view * 0.85) : x - view / 2);
+  }, [playhead]);
 
   const frameFromClientX = (clientX: number): number => {
     const el = scrollRef.current!;
@@ -220,7 +229,10 @@ export function Timeline(props: Props) {
     return Math.max(0, (clientX - rect.left - headW + el.scrollLeft) / zoom);
   };
 
-  const snapPoints = (exclude: string[] = []) => (snapping ? [...editPoints(base, exclude), Math.round(playhead)] : []);
+  const trackSnaps = (trackId: string) => base.tracks.find((t) => t.id === trackId)?.snap !== false;
+  /** Snap targets: edges of clips on tracks with snapping on, plus the playhead. */
+  const snapPoints = (exclude: string[] = []) =>
+    snapping ? [...editPoints(base, exclude, (c) => trackSnaps(c.trackId)), Math.round(playhead)] : [];
 
   const bladeFrame = (clientX: number): number =>
     snapFrame(Math.round(frameFromClientX(clientX)), snapPoints(), SNAP_PX / zoom);
@@ -276,6 +288,8 @@ export function Timeline(props: Props) {
     const threshold = SNAP_PX / zoom;
     const c = d.clip;
     let snapped: number | null = null;
+    // Clips on a track with snapping off move freely.
+    const snapping = props.snapping && trackSnaps(c.trackId);
 
     if (d.mode === 'move') {
       const ids = props.linked ? withLinked(base, d.ids) : d.ids;
@@ -475,7 +489,7 @@ function TrackHeader({
   onRemove,
 }: {
   track: Track;
-  onChange(patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden'>>): void;
+  onChange(patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'snap'>>): void;
   onRemove(): void;
 }) {
   const n = track.name.replace(/^\D+/, '');
@@ -515,6 +529,16 @@ function TrackHeader({
             </button>
           </>
         )}
+        <button
+          className={track.snap === false ? 'flag snap-off' : 'flag'}
+          title={track.snap === false ? 'Snapping off for this track (click to turn on)' : 'Snapping on for this track (click to turn off)'}
+          aria-pressed={track.snap !== false}
+          aria-label="Track snapping"
+          data-testid="track-snap"
+          onClick={() => onChange({ snap: track.snap === false })}
+        >
+          <Icon name="magnet" size={12} />
+        </button>
         <button className="flag del" title="Remove track" onClick={onRemove}>
           <Icon name="close" size={12} />
         </button>
