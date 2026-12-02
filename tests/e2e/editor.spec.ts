@@ -351,17 +351,24 @@ test.describe('transitions', () => {
     // Give Burrow an end transition: it touches Butterfly, so it becomes that cut.
     const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(1);
     await v.click();
-    await expect(page.locator('#clip-out-type')).toHaveValue('');
-    await page.locator('#clip-out-type').selectOption('dipWhite');
-    await expect(page.locator('#clip-out-type')).toHaveValue('dipWhite');
+    const end = page.getByTestId('inspector').getByTestId('edge-out');
+    await expect(end).toContainText('cut with the neighbouring clip');
+    await end.getByTestId('add-out-dipWhite').click();
+    await expect(end).toContainText('Dip to White');
     await expect(page.locator('[data-track="V1"] [data-testid="transition"]')).toHaveCount(6);
+    // Its card opens the transition editor; set the length in frames.
+    await end.locator('.edge-chip').click();
+    await expect(page.locator('.insp-title')).toHaveText('Dip to White');
+    await page.getByTestId('trans-frames').fill('30');
+    await page.getByTestId('trans-frames').press('Tab');
+    await expect(page.locator('[data-track="V1"] [data-testid="transition"].selected')).toHaveAttribute('title', /30 frames/);
     // Add one at the Rodents → The plan cut (18:00), which has none yet.
     const before = await page.locator('[data-track="V1"] [data-testid="transition"]').count();
     // Clear the selection (Ctrl+T only looks at selected clips when there are any).
     const lane = (await page.locator('[data-track="V1"] .tl-lane').boundingBox())!;
     const tl = (await page.getByTestId('timeline').boundingBox())!;
     await page.mouse.click(tl.x + tl.width - 12, lane.y + lane.height / 2);
-    await expect(page.locator('.inspector.empty')).toBeVisible();
+    await expect(page.getByTestId('inspector')).toContainText('Nothing selected');
     await page.keyboard.press('Home');
     const target = EDITS.indexOf(432); // the Rodents → The plan picture cut at 18:00
     for (let i = 0; i < target; i++) await page.keyboard.press('ArrowDown');
@@ -503,8 +510,7 @@ test.describe('envelopes and attributes', () => {
     const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(2);
     await v.scrollIntoViewIfNeeded();
     await v.click();
-    await page.getByTestId('open-attributes').click();
-    const drawer = page.getByTestId('attributes');
+    const drawer = page.getByTestId('inspector');
     await expect(drawer).toContainText('Butterfly.mp4');
     // Zoom out to 50%: the frame's corner becomes black background.
     for (const id of ['Zoom X', 'Zoom Y']) {
@@ -524,4 +530,22 @@ test.describe('envelopes and attributes', () => {
     // ...and it shows on that clip's volume line (the Butterfly sound, A1's third clip).
     await expect(page.locator('[data-track="A1"] [data-testid="clip"]').nth(2).getByTestId('gain-point')).toHaveCount(1);
   });
+});
+
+test('transitions library adds at the nearest cut; the inspector can be hidden', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop layout');
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await page.keyboard.press('Home');
+  for (let i = 0; i < EDITS.indexOf(432); i++) await page.keyboard.press('ArrowDown');
+  const before = await page.locator('[data-track="V1"] [data-testid="transition"]').count();
+  await page.getByTestId('tab-transitions').click();
+  await page.getByTestId('lib-dipBlack').click();
+  await expect(page.locator('[data-track="V1"] [data-testid="transition"]')).toHaveCount(before + 1);
+  await expect(page.locator('.insp-title')).toHaveText('Dip to Black');
+  // Hide and show the docked inspector.
+  await page.getByTestId('toggle-inspector').click();
+  await expect(page.getByTestId('inspector')).toHaveCount(0);
+  await page.keyboard.press('i');
+  await expect(page.getByTestId('inspector')).toBeVisible();
 });

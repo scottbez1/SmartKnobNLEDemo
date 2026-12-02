@@ -1,5 +1,7 @@
-import { useRef, useSyncExternalStore } from 'react';
-import type { MediaInfo } from '../core/types.ts';
+import { useRef, useState, useSyncExternalStore } from 'react';
+import type { MediaInfo, TransitionType } from '../core/types.ts';
+import { TRANSITION_TYPES, TransitionSwatch } from './InspectorPanel.tsx';
+import { transitionName } from './Timeline.tsx';
 import { visuals } from '../media/visuals.ts';
 import { shortDuration } from './format.ts';
 import { Icon } from './icons.tsx';
@@ -10,10 +12,20 @@ interface Props {
   importing: number;
   onImport(files: File[]): void;
   onAdd(m: MediaInfo): void;
+  /** Add a transition at the nearest cut (or the selected clip's nearest edge). */
+  onAddTransition(type: TransitionType): void;
+  canAddTransition: boolean;
 }
 
-export function MediaBin({ media, fps, importing, onImport, onAdd }: Props) {
+const TRANSITION_HINTS: Record<TransitionType, string> = {
+  dissolve: 'Blend one shot into the next. At a clip start or end, fades in or out.',
+  dipBlack: 'Fade to black, then up into the next shot.',
+  dipWhite: 'Flash to white, then into the next shot.',
+};
+
+export function MediaBin({ media, fps, importing, onImport, onAdd, onAddTransition, canAddTransition }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const [tab, setTab] = useState<'media' | 'transitions'>('media');
   useSyncExternalStore(visuals.subscribe, visuals.getVersion);
   const credits = [
     ...new Set(media.flatMap((m) => (m.source.type === 'url' && m.source.credit ? [m.source.credit] : []))),
@@ -21,8 +33,21 @@ export function MediaBin({ media, fps, importing, onImport, onAdd }: Props) {
   return (
     <section className="bin panel" aria-label="Media pool">
       <header className="panel-head">
-        <h2>Media Pool</h2>
-        <div className="bin-actions">
+        <div className="tabs" role="tablist" aria-label="Library">
+          <button role="tab" aria-selected={tab === 'media'} className={tab === 'media' ? 'on' : ''} onClick={() => setTab('media')}>
+            Media
+          </button>
+          <button
+            role="tab"
+            aria-selected={tab === 'transitions'}
+            className={tab === 'transitions' ? 'on' : ''}
+            onClick={() => setTab('transitions')}
+            data-testid="tab-transitions"
+          >
+            Transitions
+          </button>
+        </div>
+        <div className="bin-actions" hidden={tab !== 'media'}>
           <button className="chip" onClick={() => inputRef.current?.click()} title="Import video or audio files">
             <Icon name="upload" size={14} /> Import
           </button>
@@ -41,6 +66,33 @@ export function MediaBin({ media, fps, importing, onImport, onAdd }: Props) {
           }}
         />
       </header>
+      {tab === 'transitions' ? (
+        <div className="trans-lib">
+          <p className="bin-note">
+            Click to add at the nearest cut to the playhead. With a clip selected, it goes on that clip's nearest edge.
+          </p>
+          <ul className="trans-list">
+            {TRANSITION_TYPES.map((type) => (
+              <li key={type}>
+                <button
+                  className="trans-item"
+                  disabled={!canAddTransition}
+                  onClick={() => onAddTransition(type)}
+                  data-testid={`lib-${type}`}
+                >
+                  <TransitionSwatch type={type} />
+                  <span className="trans-item-text">
+                    <span className="trans-item-name">{transitionName(type)}</span>
+                    <span className="trans-item-hint">{TRANSITION_HINTS[type]}</span>
+                  </span>
+                  <Icon name="plus" size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : (
+        <>
       {importing > 0 && (
         <p className="bin-note">
           Loading {importing} file{importing > 1 ? 's' : ''}…
@@ -78,6 +130,8 @@ export function MediaBin({ media, fps, importing, onImport, onAdd }: Props) {
             <span key={c}>{c}</span>
           ))}
         </p>
+      )}
+        </>
       )}
     </section>
   );

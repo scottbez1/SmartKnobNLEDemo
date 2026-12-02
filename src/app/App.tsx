@@ -55,7 +55,7 @@ import {
 import { ProjectsDialog } from './ProjectsDialog.tsx';
 import { EnvironmentBanner } from './EnvironmentBanner.tsx';
 import { KnobPanel } from './KnobPanel.tsx';
-import { AttributesDrawer } from './AttributesDrawer.tsx';
+import { InspectorPanel } from './InspectorPanel.tsx';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
@@ -96,7 +96,8 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState(DEMO_NAME);
   const [projectsOpen, setProjectsOpen] = useState(false);
-  const [attrsOpen, setAttrsOpen] = useState(false);
+  // Docked on desktop; a sheet you open on phones.
+  const [inspectorOpen, setInspectorOpen] = useState(() => window.innerWidth > 720);
   const current = useRef({ id: projectId, name: projectName, project: committed });
   current.current = { id: projectId, name: projectName, project: committed };
 
@@ -309,7 +310,16 @@ export function App() {
   };
 
   /** Ctrl+T: a one-second cross dissolve at the clip edge nearest the playhead. */
-  const addTransitionAtPlayhead = () => {
+  /** Live transition length while dragging the inspector's slider. */
+  const previewEdge = (clipId: string, edge: Edge, type: TransitionType, duration: number) => {
+    const ids = linked ? withLinked(committed, [clipId]) : [clipId];
+    dispatch({
+      type: 'preview',
+      project: ids.reduce((acc, id) => setEdgeTransition(acc, id, edge, { type, duration }), committed),
+    });
+  };
+
+  const addTransitionAtPlayhead = (type: TransitionType = 'dissolve') => {
     const f = Math.round(playhead);
     const pool = editor.selection.length ? committed.clips.filter((c) => editor.selection.includes(c.id)) : committed.clips;
     let best: { clip: Clip; edge: Edge; d: number } | null = null;
@@ -320,7 +330,7 @@ export function App() {
       }
     }
     if (!best) return;
-    setEdge(best.clip.id, best.edge, 'dissolve', committed.fps);
+    setEdge(best.clip.id, best.edge, type, committed.fps);
     const ref = transitionOwner(committed, best.clip.id, best.edge);
     if (ref) {
       dispatch({ type: 'select', ids: [] });
@@ -460,6 +470,7 @@ export function App() {
     k: () => player.pause(),
     l: () => player.jog(1),
     a: () => setTool('select'),
+    i: () => setInspectorOpen((x) => !x),
     b: () => setTool('blade'),
     s: doSplit,
     Delete: doDelete,
@@ -562,7 +573,7 @@ export function App() {
         </div>
       </header>
 
-      <div className="workspace">
+      <div className={inspectorOpen ? 'workspace with-insp' : 'workspace'}>
         <div className="left-col">
         <MediaBin
           media={mediaList}
@@ -570,6 +581,11 @@ export function App() {
           importing={importing + loadingMedia}
           onImport={onImport}
           onAdd={addMediaAtPlayhead}
+          onAddTransition={(type) => {
+            addTransitionAtPlayhead(type);
+            setBinOpen(false);
+          }}
+          canAddTransition={committed.clips.length > 0}
         />
           <KnobPanel knob={knob} frame={Math.round(playhead)} fps={committed.fps} />
         </div>
@@ -584,6 +600,39 @@ export function App() {
           clipName={onScreen}
           onSettings={() => setSettingsOpen(true)}
         />
+        {inspectorOpen && (
+          <InspectorPanel
+            project={project}
+            committed={committed}
+            projectName={projectName}
+            clip={single}
+            count={editor.selection.length}
+            transition={transSel}
+            playhead={Math.round(playhead)}
+            onPreviewClip={(update, clipId) =>
+              dispatch({
+                type: 'preview',
+                project: { ...committed, clips: committed.clips.map((c) => (c.id === clipId ? update(c) : c)) },
+              })
+            }
+            onCommitClip={(update, clipId) =>
+              apply((p) => ({ ...p, clips: p.clips.map((c) => (c.id === clipId ? update(c) : c)) }))
+            }
+            onText={(text) =>
+              single &&
+              apply((p) => ({
+                ...p,
+                clips: p.clips.map((c) => (c.id === single.id && c.kind === 'text' ? { ...c, text } : c)),
+              }))
+            }
+            onEdge={setEdge}
+            onPreviewEdge={previewEdge}
+            onSelectTransition={selectTransition}
+            onDeleteTransition={deleteTransition}
+            onSettings={() => setSettingsOpen(true)}
+            onClose={() => setInspectorOpen(false)}
+          />
+        )}
       </div>
 
       <div className="toolbar" role="toolbar" aria-label="Edit">
@@ -661,7 +710,7 @@ export function App() {
           </button>
           <button
             className="tool"
-            onClick={addTransitionAtPlayhead}
+            onClick={() => addTransitionAtPlayhead()}
             disabled={committed.clips.length === 0}
             title="Add a cross dissolve at the nearest cut (Ctrl+T)"
             data-testid="add-transition"
@@ -675,6 +724,15 @@ export function App() {
             <Icon name="plus" size={14} /> A
           </button>
         </div>
+        <button
+          className={inspectorOpen ? 'tool on insp-toggle' : 'tool insp-toggle'}
+          aria-pressed={inspectorOpen}
+          onClick={() => setInspectorOpen((x) => !x)}
+          title="Inspector: attributes and transitions of the selection (I)"
+          data-testid="toggle-inspector"
+        >
+          <Icon name="sliders" />
+        </button>
         <div className="zoom" role="group" aria-label="Timeline zoom">
           <button className="tool" onClick={() => zoomBy(1 / 1.5)} title="Zoom out (-)">
             <Icon name="minus" />
@@ -695,22 +753,6 @@ export function App() {
         </div>
       </div>
 
-      <Inspector
-        clip={single}
-        transition={transSel}
-        count={editor.selection.length}
-        project={committed}
-        onEdge={setEdge}
-        onDeleteTransition={deleteTransition}
-        onAttributes={() => setAttrsOpen(true)}
-        onText={(text) =>
-          single &&
-          apply((p) => ({
-            ...p,
-            clips: p.clips.map((c) => (c.id === single.id && c.kind === 'text' ? { ...c, text } : c)),
-          }))
-        }
-      />
 
       <div className="timeline-wrap" ref={timelineWrap}>
         <Timeline
@@ -752,23 +794,6 @@ export function App() {
         />
       )}
 
-      {attrsOpen && (
-        <AttributesDrawer
-          project={project}
-          clipIds={single ? withLinked(committed, [single.id]) : []}
-          playhead={Math.round(playhead)}
-          onPreview={(update, clipId) =>
-            dispatch({
-              type: 'preview',
-              project: { ...committed, clips: committed.clips.map((c) => (c.id === clipId ? update(c) : c)) },
-            })
-          }
-          onCommit={(update, clipId) =>
-            apply((p) => ({ ...p, clips: p.clips.map((c) => (c.id === clipId ? update(c) : c)) }))
-          }
-          onClose={() => setAttrsOpen(false)}
-        />
-      )}
 
       {projectsOpen && (
         <ProjectsDialog
@@ -836,155 +861,5 @@ function KnobBadge({ knob }: { knob: ReturnType<typeof useSmartKnob> }) {
         <Icon name="close" size={12} />
       </button>
     </span>
-  );
-}
-
-const TRANSITIONS: TransitionType[] = ['dissolve', 'dipBlack', 'dipWhite'];
-
-function Inspector(props: {
-  clip: Clip | undefined;
-  transition: TransitionRef | null;
-  count: number;
-  project: Project;
-  onEdge(clipId: string, edge: Edge, type: TransitionType | null, duration: number): void;
-  onDeleteTransition(): void;
-  onAttributes(): void;
-  onText(text: string): void;
-}) {
-  const { clip, project, transition } = props;
-  const fps = project.fps;
-  const defaultDur = fps; // one second, like most editors
-
-  if (transition) {
-    const t = getTransition(project, transition);
-    const owner = project.clips.find((c) => c.id === transition.clipId);
-    if (t && owner) {
-      const cut = transition.edge === 'in' && project.clips.some((o) => o.trackId === owner.trackId && clipEnd(o) === owner.start);
-      const at = transition.edge === 'in' ? owner.start : clipEnd(owner);
-      return (
-        <div className="inspector" aria-label="Inspector">
-          <div className="insp-clip">
-            <span className="insp-title">{transitionLabel(t.type, cut ? 'cut' : transition.edge)}</span>
-            <span className="insp-meta">
-              {cut ? 'Cut' : transition.edge === 'in' ? 'Clip start' : 'Clip end'} at {timecode(at, fps)}
-            </span>
-          </div>
-          <TransitionFields
-            id="trans"
-            label="Transition"
-            value={t}
-            allowNone={false}
-            onChange={(type, d) => props.onEdge(transition.clipId, transition.edge, type, d)}
-            defaultDur={defaultDur}
-          />
-          <button className="btn" onClick={props.onDeleteTransition} title="Delete transition (Del)" data-testid="delete-transition">
-            <Icon name="trash" size={14} /> Delete
-          </button>
-        </div>
-      );
-    }
-  }
-
-  if (!clip) {
-    return (
-      <div className="inspector empty" aria-label="Inspector">
-        <span className="insp-title">Inspector</span>
-        <span className="insp-hint">
-          {props.count > 1
-            ? `${props.count} clips selected`
-            : 'Select a clip or transition to edit it. Ctrl+T adds a transition at the nearest cut.'}
-        </span>
-      </div>
-    );
-  }
-  const name = clip.kind === 'text' ? 'Title' : (project.media[clip.mediaId]?.name ?? 'Clip');
-  const edgeT = (edge: Edge) => {
-    const ref = transitionOwner(project, clip.id, edge);
-    return ref ? getTransition(project, ref) : undefined;
-  };
-  return (
-    <div className="inspector" aria-label="Inspector">
-      <div className="insp-clip">
-        <span className="insp-title">{name}</span>
-        <span className="insp-meta">
-          {timecode(clip.start, fps)} – {timecode(clipEnd(clip), fps)} · {shortDuration(clip.duration, fps)}
-        </span>
-      </div>
-      {clip.kind === 'text' && (
-        <label className="field grow">
-          <span>Text</span>
-          <input
-            id="clip-text"
-            key={clip.id}
-            defaultValue={clip.text}
-            onBlur={(e) => e.target.value !== clip.text && props.onText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-          />
-        </label>
-      )}
-      <button className="btn" onClick={props.onAttributes} title="Volume, zoom, position, rotation, opacity" data-testid="open-attributes">
-        Attributes
-      </button>
-      <TransitionFields
-        id="clip-in"
-        label="Start"
-        value={edgeT('in')}
-        allowNone
-        defaultDur={defaultDur}
-        onChange={(type, d) => props.onEdge(clip.id, 'in', type, d)}
-      />
-      <TransitionFields
-        id="clip-out"
-        label="End"
-        value={edgeT('out')}
-        allowNone
-        defaultDur={defaultDur}
-        onChange={(type, d) => props.onEdge(clip.id, 'out', type, d)}
-      />
-    </div>
-  );
-}
-
-function TransitionFields(props: {
-  id: string;
-  label: string;
-  value: Transition | undefined;
-  allowNone: boolean;
-  defaultDur: number;
-  onChange(type: TransitionType | null, duration: number): void;
-}) {
-  const { value: t, id } = props;
-  const dur = t?.duration ?? props.defaultDur;
-  return (
-    <>
-      <label className="field">
-        <span>{props.label}</span>
-        <select
-          id={`${id}-type`}
-          value={t?.type ?? ''}
-          onChange={(e) => props.onChange((e.target.value || null) as TransitionType | null, dur)}
-        >
-          {props.allowNone && <option value="">None</option>}
-          {TRANSITIONS.map((x) => (
-            <option key={x} value={x}>
-              {transitionName(x)}
-            </option>
-          ))}
-        </select>
-      </label>
-      {t && (
-        <label className="field">
-          <span>Frames</span>
-          <input
-            id={`${id}-frames`}
-            type="number"
-            min={2}
-            max={600}
-            value={t.duration}
-            onChange={(e) => props.onChange(t.type, Math.max(2, Number(e.target.value) || 2))}
-          />
-        </label>
-      )}
-    </>
   );
 }

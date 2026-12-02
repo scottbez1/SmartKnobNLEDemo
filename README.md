@@ -10,7 +10,8 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Picture and sound placed as linked clips that edit together (linked selection can be turned off)
 - Selection and Blade tools; move (including across tracks), trim, split, delete, copy/paste, snapping, undo/redo
 - Filmstrip thumbnails on video clips, waveforms on audio clips, stereo level meters
-- Clip attributes drawer: zoom, position, rotation and opacity for picture; volume for sound
+- Docked Inspector: transitions, zoom, position, rotation and opacity for picture, volume and keyframes for sound, or the selected transition's type and length
+- Transitions library (Media pool → Transitions)
 - Volume keyframes, edited on the timeline (the yellow line on audio clips) or in the drawer (see `docs/ENVELOPES.md`)
 - Per-track snapping, edge highlight when the playhead sits on a cut, and a SmartKnob panel
 - Cross dissolve and dip to black/white transitions
@@ -48,6 +49,7 @@ iPad may clear a site's data after 7 days without a visit.
 | N | Snapping on/off |
 | Ctrl+Shift+L | Linked selection on/off |
 | T | Add a title |
+| I | Show or hide the Inspector |
 | Delete | Delete selected clips |
 | Ctrl+C / Ctrl+V | Copy / paste at the playhead |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo |
