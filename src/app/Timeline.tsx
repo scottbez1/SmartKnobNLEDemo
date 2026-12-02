@@ -539,7 +539,7 @@ function TrackHeader({
         )}
         <button
           className={track.snap === false ? 'flag snap-off' : 'flag'}
-          title={track.snap === false ? 'Snapping off for this track (click to turn on)' : 'Snapping on for this track (click to turn off)'}
+          title={track.snap === false ? 'Magnet off: this track\'s clip edges aren\'t snap points or SmartKnob detents (click to turn on)' : 'Magnet on: this track\'s clip edges are snap points and SmartKnob detents (click to turn off)'}
           aria-pressed={track.snap !== false}
           aria-label="Track snapping"
           data-testid="track-snap"

@@ -124,3 +124,21 @@ test('a parked playhead on a cut highlights the clip edges there', async ({ page
   await page.keyboard.press('ArrowDown');
   await expect(page.locator('.clip.hot-in, .clip.hot-out')).not.toHaveCount(0);
 });
+
+test("a track's magnet toggle adds or removes its clip edges from the knob's Scroll detents", async ({ page }) => {
+  const knob = await connect(page);
+  // Turn every track's magnet off: only the timeline start and end remain.
+  const toggles = page.getByTestId('track-snap');
+  const n = await toggles.count();
+  for (let i = 0; i < n; i++) {
+    await toggles.nth(i).scrollIntoViewIfNeeded();
+    await toggles.nth(i).click();
+  }
+  await expect.poll(() => knob.config.detentPositions?.length).toBe(2);
+  expect(knob.config.detentPositions![0]).toBe(0);
+  // Turn V1 back on: its picture cuts become detents again.
+  const v1 = page.locator('[data-track="V1"]').getByTestId('track-snap');
+  await v1.scrollIntoViewIfNeeded();
+  await v1.click();
+  await expect.poll(() => knob.config.detentPositions?.length).toBe(5);
+});

@@ -440,7 +440,11 @@ export function App() {
 
   // -- SmartKnob ------------------------------------------------------------
 
-  const editFrames = useMemo(() => editPoints(committed), [committed]);
+  // SmartKnob Scroll detents: clip edges on tracks whose magnet is on (plus start and end).
+  const editFrames = useMemo(() => {
+    const snapOff = new Set(committed.tracks.filter((t) => t.snap === false).map((t) => t.id));
+    return editPoints(committed, [], (c) => !snapOff.has(c.trackId));
+  }, [committed]);
   const knobCtx = useMemo<KnobContext>(
     () => ({
       totalFrames: totalFrames(committed),
