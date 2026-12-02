@@ -225,3 +225,20 @@ test('linked video/audio pairs move, trim, split and paste together', async () =
   assert.equal(pasted[0].linkId, pasted[1].linkId);
   assert.notEqual(pasted[0].linkId, byId(p, v.id).linkId);
 });
+
+test('randomId works without crypto.randomUUID (plain http pages)', async () => {
+  const { randomId } = await import('../../src/core/id.ts');
+  const desc = Object.getOwnPropertyDescriptor(globalThis, 'crypto')!;
+  const real = globalThis.crypto;
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: { getRandomValues: (a: Uint8Array) => real.getRandomValues(a) },
+  });
+  try {
+    const ids = new Set(Array.from({ length: 1000 }, () => randomId()));
+    assert.equal(ids.size, 1000);
+    for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  } finally {
+    Object.defineProperty(globalThis, 'crypto', desc);
+  }
+});

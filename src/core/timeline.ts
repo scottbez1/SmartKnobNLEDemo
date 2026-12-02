@@ -7,6 +7,7 @@
 //   track in that range is trimmed, split or removed.
 // - A video clip carries its own audio, which plays on its video track.
 
+import { randomId } from './id.ts';
 import {
   clipEnd,
   type Clip,
@@ -18,7 +19,7 @@ import {
 } from './types.ts';
 
 export function newId(): string {
-  return crypto.randomUUID();
+  return randomId();
 }
 
 export function emptyProject(fps = 30, width = 1920, height = 1080): Project {

@@ -8,6 +8,7 @@
 //
 // Bundled demo clips are fetched from the site, not stored here.
 
+import { randomId } from '../core/id.ts';
 import type { Project } from '../core/types.ts';
 
 const DB_NAME = 'smartknob-nle';
@@ -76,7 +77,7 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
 }
 
 function newProjectId(): string {
-  return crypto.randomUUID();
+  return randomId();
 }
 
 function frames(p: Project): number {

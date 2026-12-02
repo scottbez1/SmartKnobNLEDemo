@@ -376,3 +376,23 @@ test.describe('transitions', () => {
     expect(ss * 24 + ff).toBeGreaterThan(5);
   });
 });
+
+test('opened on 0.0.0.0 (not a secure context): loads and explains what to do', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every viewport');
+  await page.goto('http://0.0.0.0:4174/');
+  expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
+  // The app still loads instead of crashing...
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  // ...and points at the localhost address.
+  const banner = page.getByTestId('env-banner');
+  await expect(banner).toContainText("isn't treated as secure");
+  await expect(banner.getByRole('link')).toHaveAttribute('href', 'http://localhost:4174/');
+  await banner.getByTitle('Dismiss').click();
+  await expect(banner).toHaveCount(0);
+});
+
+test('no environment warning on localhost', async ({ page }) => {
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await expect(page.getByTestId('env-banner')).toHaveCount(0);
+});

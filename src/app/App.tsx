@@ -53,6 +53,7 @@ import {
   type Restored,
 } from '../persist/autosave.ts';
 import { ProjectsDialog } from './ProjectsDialog.tsx';
+import { EnvironmentBanner } from './EnvironmentBanner.tsx';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
@@ -765,6 +766,8 @@ export function App() {
       )}
 
       {exporting && <ExportDialog project={committed} media={player.media} onClose={() => setExporting(false)} />}
+
+      <EnvironmentBanner />
 
       {status && (
         <div className="toast" role="status">

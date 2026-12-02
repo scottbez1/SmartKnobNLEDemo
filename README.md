@@ -68,11 +68,13 @@ WebCodecs (recent Chrome, Edge or Safari).
 Every push builds the site in GitHub Actions (`.github/workflows/ci.yml`) and
 attaches it to the run as the **smartknob-nle-site** artifact. Download it from
 the run's summary page, unzip it, and serve the folder over HTTP (opening
-`index.html` directly from disk won't work):
+`index.html` directly from disk won't work). Use `localhost`, not `0.0.0.0` or a
+network address: browsers only enable video decoding, export and Web Serial on
+HTTPS or localhost. The app shows a warning when that's the problem:
 
 ```sh
 cd smartknob-nle-site
-python3 -m http.server 8000   # then open http://localhost:8000
+python3 -m http.server --bind 127.0.0.1 8000   # then open http://localhost:8000
 ```
 
 Publishing to GitHub Pages is built in but off. To turn it on, set the Pages
