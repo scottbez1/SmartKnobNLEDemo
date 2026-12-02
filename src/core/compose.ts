@@ -14,6 +14,11 @@ export interface TrackFrame {
   layers: Layer[];
   /** A solid color drawn over this track's layers (dip transitions). */
   overlay?: { color: 'black' | 'white'; alpha: number };
+  /**
+   * Draw the layers additively (A·(1−p) + B·p): a true cross dissolve, so A
+   * fades out wherever B doesn't cover it.
+   */
+  additive?: boolean;
 }
 
 interface Window {
@@ -76,7 +81,9 @@ export function trackFrameAt(p: Project, track: Track, frame: number): TrackFram
 
     if (type === 'dissolve') {
       layerB.alpha = progress;
-      return { layers: layerA ? [layerA, layerB] : [layerB] };
+      if (!layerA) return { layers: [layerB] };
+      layerA.alpha = 1 - progress;
+      return { layers: [layerA, layerB], additive: true };
     }
     const color = type === 'dipBlack' ? 'black' : 'white';
     if (frame < b.start) {

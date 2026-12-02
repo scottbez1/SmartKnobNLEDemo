@@ -16,7 +16,8 @@ export default defineConfig({
   reporter: ci ? [['line'], ['html', { open: 'never' }]] : 'line',
   use: { baseURL: 'http://localhost:4174/', trace: 'off', channel },
   webServer: {
-    command: 'npx vite build && npx vite preview --port 4174 --strictPort',
+    // Listen on all IPv4 addresses: tests also open http://0.0.0.0 (an insecure origin).
+    command: 'npx vite build && npx vite preview --host 0.0.0.0 --port 4174 --strictPort',
     url: 'http://localhost:4174/',
     reuseExistingServer: !ci,
     timeout: 120_000,

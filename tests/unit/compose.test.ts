@@ -38,8 +38,13 @@ test('cross dissolve is centered on the cut and blends A into B', () => {
   assert.ok(early.layers[1].alpha < 0.1);
   // B before its in-point uses earlier source frames (handles).
   assert.equal(early.layers[1].sourceFrame, 35);
+  // A true cross dissolve: A fades out as B fades in, drawn additively.
+  assert.equal(early.additive, true);
+  assert.ok(Math.abs(early.layers[0].alpha + early.layers[1].alpha - 1) < 1e-9);
+  assert.ok(early.layers[0].alpha > 0.9);
   const late = trackFrameAt(p, v, 34);
   assert.ok(late.layers[1].alpha > 0.9);
+  assert.ok(late.layers[0].alpha < 0.1);
   // A past its end keeps playing into its handles.
   assert.equal(late.layers[0].sourceFrame, 34);
 });

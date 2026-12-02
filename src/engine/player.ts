@@ -309,7 +309,10 @@ export class Player {
       if (c.width !== this.project.width) c.width = this.project.width;
       if (c.height !== this.project.height) c.height = this.project.height;
       const ctx = c.getContext('2d');
-      if (ctx) await renderFrame(ctx, this.project, Math.round(this.state.frame), this.media, exact);
+      const frame = Math.round(this.state.frame);
+      if (ctx) await renderFrame(ctx, this.project, frame, this.media, exact);
+      // Which frame the canvas shows (tests wait on this before reading pixels).
+      c.dataset.renderedFrame = String(frame);
     } catch (e) {
       console.warn('Render failed', e);
     } finally {

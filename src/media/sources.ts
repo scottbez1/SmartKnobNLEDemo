@@ -67,6 +67,8 @@ interface Lane {
 }
 
 const MAX_LANES = 4;
+/** A frame that takes longer than this to decode is given up on. */
+const FRAME_TIMEOUT_MS = 2500;
 
 export class FileMedia implements MediaSourceHandle {
   info: MediaInfo;
@@ -125,14 +127,31 @@ export class FileMedia implements MediaSourceHandle {
     if (!lane) return null;
     const run = lane.busy.then(() => this.step(lane, t));
     lane.busy = run.catch(() => undefined);
-    return run;
+    // Safety net: if a decode never finishes, drop this decoder (the next
+    // request starts a fresh one) instead of freezing the preview.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        if (this.lanes.get(laneKey) === lane) {
+          this.lanes.delete(laneKey);
+          void lane.iter?.return(undefined).catch(() => undefined);
+        }
+        console.warn(`Video decode stalled for ${this.info.name}; restarting its decoder`);
+        resolve(null);
+      }, FRAME_TIMEOUT_MS);
+    });
+    return Promise.race([run, timeout]).finally(() => clearTimeout(timer));
   }
 
   private async step(lane: Lane, t: number): Promise<Drawable | null> {
     const cur = lane.current;
     const restart = !lane.iter || !cur || t < cur.timestamp || t - cur.timestamp > 2;
     if (restart) {
-      void lane.iter?.return();
+      // Let the old decoder finish closing first; starting a new one while it
+      // still holds the sink's canvases can stall.
+      const old = lane.iter;
+      lane.iter = null;
+      if (old) await old.return(undefined).catch(() => undefined);
       lane.iter = lane.sink.canvases(t);
       lane.next = null;
       const first = await lane.iter.next();

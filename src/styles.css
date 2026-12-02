@@ -613,14 +613,14 @@ button:disabled {
 .tl-ruler-row {
   position: sticky;
   top: 0;
-  z-index: 6;
+  z-index: 7;
   background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
 .tl-corner {
   position: sticky;
   left: 0;
-  z-index: 7;
+  z-index: 8;
   flex: none;
   width: var(--head-w);
   display: flex;
@@ -664,7 +664,8 @@ button:disabled {
 .tl-head {
   position: sticky;
   left: 0;
-  z-index: 4;
+  /* Above everything that scrolls under it (clips, transitions, playhead). */
+  z-index: 6;
   flex: none;
   width: var(--head-w);
   display: flex;
@@ -752,6 +753,8 @@ button:disabled {
 .tl-lane {
   position: relative;
   flex: none;
+  /* Clips and transitions stack within their lane, below the track header. */
+  isolation: isolate;
   touch-action: pan-x pan-y;
 }
 .tl-lane.hidden .clip {

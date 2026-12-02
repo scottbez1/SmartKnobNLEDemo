@@ -47,22 +47,54 @@ export async function renderFrame(
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
   tracks.forEach((tf, i) => {
-    for (const { layer, image } of prepared[i]) {
-      const a = layer.clip.attrs;
-      ctx.globalAlpha = clamp01(layer.alpha * ((a?.opacity ?? 100) / 100));
-      ctx.save();
-      applyTransform(ctx, a, W, H);
-      if (layer.clip.kind === 'text') drawTitle(ctx, layer.clip, W, H);
-      else if (image) drawContain(ctx, image, W, H);
-      ctx.restore();
+    const overlay = tf.overlay && tf.overlay.alpha > 0 ? tf.overlay : undefined;
+    if (!tf.additive && !overlay) {
+      // Common case: draw straight onto the frame.
+      for (const p of prepared[i]) drawLayer(ctx, p, W, H);
+      return;
     }
-    if (tf.overlay && tf.overlay.alpha > 0) {
-      ctx.globalAlpha = clamp01(tf.overlay.alpha);
-      ctx.fillStyle = tf.overlay.color === 'black' ? '#000' : '#fff';
-      ctx.fillRect(0, 0, W, H);
+    // Composite this track on its own layer, then put it on the frame, so a
+    // transition only affects this track's picture.
+    const layerCtx = scratchLayer(W, H);
+    layerCtx.save();
+    layerCtx.clearRect(0, 0, W, H);
+    layerCtx.globalCompositeOperation = tf.additive ? 'lighter' : 'source-over';
+    for (const p of prepared[i]) drawLayer(layerCtx, p, W, H);
+    if (overlay) {
+      // Dip: tint only where this track has picture.
+      layerCtx.globalCompositeOperation = 'source-atop';
+      layerCtx.globalAlpha = clamp01(overlay.alpha);
+      layerCtx.fillStyle = overlay.color === 'black' ? '#000' : '#fff';
+      layerCtx.fillRect(0, 0, W, H);
     }
+    layerCtx.restore();
+    ctx.globalAlpha = 1;
+    ctx.drawImage(layerCtx.canvas, 0, 0);
   });
   ctx.restore();
+}
+
+function drawLayer(ctx: Ctx2D, { layer, image }: Prepared, W: number, H: number): void {
+  const a = layer.clip.attrs;
+  ctx.save();
+  ctx.globalAlpha = clamp01(layer.alpha * ((a?.opacity ?? 100) / 100));
+  applyTransform(ctx, a, W, H);
+  if (layer.clip.kind === 'text') drawTitle(ctx, layer.clip, W, H);
+  else if (image) drawContain(ctx, image, W, H);
+  ctx.restore();
+}
+
+let scratch: Ctx2D | null = null;
+/** A reusable offscreen canvas for compositing one track. */
+function scratchLayer(W: number, H: number): Ctx2D {
+  if (!scratch || scratch.canvas.width !== W || scratch.canvas.height !== H) {
+    const c =
+      typeof OffscreenCanvas !== 'undefined'
+        ? new OffscreenCanvas(W, H)
+        : Object.assign(document.createElement('canvas'), { width: W, height: H });
+    scratch = c.getContext('2d') as Ctx2D;
+  }
+  return scratch;
 }
 
 /** Zoom, rotate and move about the frame center (no-op for defaults). */

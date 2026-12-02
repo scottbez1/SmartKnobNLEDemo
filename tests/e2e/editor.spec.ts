@@ -549,3 +549,69 @@ test('transitions library adds at the nearest cut; the inspector can be hidden',
   await page.keyboard.press('i');
   await expect(page.getByTestId('inspector')).toBeVisible();
 });
+
+test.describe('compositing', () => {
+  test.skip(({ isMobile }) => isMobile, 'desktop layout');
+
+  test('cross dissolve fades clip A out, even where a smaller clip B does not cover it', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    // Shrink Burrow (clip B of the 24-frame dissolve centred on frame 108) to 50%.
+    const burrow = page.locator('[data-track="V1"] [data-testid="clip"]').nth(1);
+    await burrow.scrollIntoViewIfNeeded();
+    await burrow.click();
+    const insp = page.getByTestId('inspector');
+    for (const id of ['Zoom X', 'Zoom Y']) {
+      const input = insp.getByLabel(`${id} (%)`);
+      await input.fill('50');
+      await input.press('Tab');
+    }
+    // The frame's corner is only ever covered by clip A (Meadow).
+    const corner = () =>
+      page.getByTestId('preview').evaluate((c: HTMLCanvasElement) => {
+        const d = c.getContext('2d')!.getImageData(30, 30, 1, 1).data;
+        return d[0] + d[1] + d[2];
+      });
+    const seekTo = async (f: number) => {
+      await page.keyboard.press('Home');
+      for (let i = 0; i < f; i++) await page.keyboard.press('ArrowRight');
+      await expect(timecode(page)).toHaveText(tcAt(f));
+    };
+    // Read once the preview has finished rendering that exact frame.
+    const settled = async () => {
+      const [, , ss, ff] = (await timecode(page).innerText()).split(':').map(Number);
+      const f = ss * 24 + ff;
+      await expect(page.getByTestId('preview')).toHaveAttribute('data-rendered-frame', String(f), { timeout: 10_000 });
+      return corner();
+    };
+    await seekTo(95); // just before the dissolve: A at full strength
+    const full = await settled();
+    expect(full).toBeGreaterThan(100);
+    await seekTo(106); // middle: A about half
+    const mid = await settled();
+    expect(mid).toBeGreaterThan(full * 0.3);
+    expect(mid).toBeLessThan(full * 0.75);
+    await seekTo(118); // end: A almost gone (it used to stay at full strength)
+    expect(await settled()).toBeLessThan(full * 0.15);
+  });
+
+  test('transitions scroll under the track headers, not over them', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    // Zoom in and scroll so the Burrow dissolve sits right under the V1 header.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('=');
+    const trans = page.locator('[data-track="V1"] [data-testid="transition"]').nth(1);
+    const head = page.locator('[data-track="V1"] .tl-head');
+    const tl = page.getByTestId('timeline');
+    const hb = (await head.boundingBox())!;
+    const tb = (await trans.boundingBox())!;
+    await tl.evaluate((el, dx) => (el.scrollLeft += dx), tb.x - hb.x - 10);
+    const hb2 = (await head.boundingBox())!;
+    const tb2 = (await trans.boundingBox())!;
+    expect(tb2.x).toBeLessThan(hb2.x + hb2.width); // they overlap on screen
+    const x = Math.max(tb2.x, hb2.x) + 4;
+    const y = tb2.y + tb2.height / 2;
+    const top = await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.tl-head'), [x, y]);
+    expect(top).toBe(true);
+  });
+});
