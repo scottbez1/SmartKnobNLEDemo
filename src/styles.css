@@ -369,6 +369,7 @@ button:disabled {
   color: var(--muted);
 }
 .viewer-stage {
+  flex: 1 1 auto;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -1433,4 +1434,175 @@ button:disabled {
 }
 .env-banner a {
   color: var(--fg);
+}
+
+/* Clip edges the parked playhead sits exactly on. */
+.clip.hot-in::before,
+.clip.hot-out::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  z-index: 3;
+  border-radius: 2px;
+  background: var(--playhead);
+  box-shadow: 0 0 8px var(--playhead);
+  pointer-events: none;
+}
+.clip.hot-in::before {
+  left: -1px;
+}
+.clip.hot-out::after {
+  right: -1px;
+}
+
+/* ---------- SmartKnob panel ---------- */
+.left-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  background: var(--line);
+}
+.left-col .bin {
+  flex: 1 1 auto;
+}
+.knob-panel {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+.knob-status {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--faint);
+}
+.knob-status.s-connected {
+  color: var(--meter-lo);
+}
+.knob-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 4px;
+}
+.knob-dial {
+  flex: none;
+  width: 86px;
+  height: 86px;
+}
+.dial-ring {
+  fill: #0d0e10;
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.dial-led {
+  fill: #2a2c31;
+  transition: fill 0.2s;
+}
+.knob-panel.connected .dial-led {
+  fill: var(--knob-led);
+  filter: drop-shadow(0 0 2px var(--knob-led));
+}
+.dial-cap {
+  fill: var(--panel-3);
+  stroke: #000;
+  stroke-width: 1;
+}
+.dial-pointer {
+  stroke: var(--fg);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.knob-panel:not(.connected) .dial-pointer {
+  stroke: var(--faint);
+}
+.knob-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.knob-readout {
+  font: 600 17px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+  white-space: nowrap;
+}
+.knob-modes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.knob-mode-btn {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+}
+.knob-mode-btn:disabled {
+  opacity: 0.5;
+}
+.knob-mode-btn .knob-led {
+  width: 7px;
+  height: 7px;
+  box-shadow: none;
+  opacity: 0.45;
+}
+.knob-mode-btn.active {
+  border-color: var(--knob-led);
+  background: var(--panel-2);
+  color: var(--fg);
+}
+.knob-mode-btn.active .knob-led {
+  opacity: 1;
+  box-shadow: 0 0 6px var(--knob-led);
+}
+.knob-mode-label {
+  font-weight: 600;
+}
+.knob-mode-hint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--faint);
+}
+.knob-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 10px;
+}
+.knob-hint {
+  font-size: 11px;
+  color: var(--faint);
+}
+.knob-connect-big {
+  width: 100%;
+  justify-content: center;
+  height: 32px;
+}
+@media (max-width: 720px) {
+  /* Web Serial is desktop-only; phones keep the top-bar badge. */
+  .knob-panel {
+    display: none;
+  }
+  .left-col {
+    display: contents;
+  }
 }

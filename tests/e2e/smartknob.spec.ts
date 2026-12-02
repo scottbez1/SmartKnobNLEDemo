@@ -90,3 +90,34 @@ test('Speed mode shuttles forward and backward, and stops at 0', async ({ page }
   await expect.poll(() => playheadFrame(page)).toBeLessThan(stopped - 5);
   await knob.turnTo(0);
 });
+
+test('knob panel: connect, starts in Scroll, click a mode to switch, live readout', async ({ page }) => {
+  const knob = await FakeKnob.install(page);
+  await page.goto('/');
+  await expect(page.getByTestId('knob-panel-status')).toHaveText('Not connected');
+  await page.getByTestId('knob-panel-connect').click();
+  await expect(page.getByTestId('knob-panel-status')).toHaveText('Connected');
+  await expect(page.getByTestId('knob-mode-scroll')).toHaveClass(/active/);
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Scroll');
+  // Click Frames in the panel: the knob gets the Frames config.
+  await page.getByTestId('knob-mode-frames').click();
+  await expect(page.getByTestId('knob-mode-frames')).toHaveClass(/active/);
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Frames');
+  await knob.turnTo(30);
+  await expect(page.getByTestId('knob-readout')).toHaveText('00:00:01:06');
+  await page.getByTestId('knob-mode-speed').click();
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Speed');
+  await expect(page.getByTestId('knob-readout')).toHaveText('Stopped');
+});
+
+test('a parked playhead on a cut highlights the clip edges there', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('clip').first()).toBeVisible();
+  await page.keyboard.press('Home');
+  await expect(page.locator('.clip.hot-in, .clip.hot-out')).not.toHaveCount(0); // timeline start
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.clip.hot-in, .clip.hot-out')).toHaveCount(0);
+  // Jump to the next edit point: edges at that frame light up.
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.clip.hot-in, .clip.hot-out')).not.toHaveCount(0);
+});

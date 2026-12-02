@@ -54,6 +54,7 @@ import {
 } from '../persist/autosave.ts';
 import { ProjectsDialog } from './ProjectsDialog.tsx';
 import { EnvironmentBanner } from './EnvironmentBanner.tsx';
+import { KnobPanel } from './KnobPanel.tsx';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
@@ -560,6 +561,7 @@ export function App() {
       </header>
 
       <div className="workspace">
+        <div className="left-col">
         <MediaBin
           media={mediaList}
           fps={committed.fps}
@@ -567,6 +569,8 @@ export function App() {
           onImport={onImport}
           onAdd={addMediaAtPlayhead}
         />
+          <KnobPanel knob={knob} frame={Math.round(playhead)} fps={committed.fps} />
+        </div>
         <Viewer
           player={player}
           state={pstate}

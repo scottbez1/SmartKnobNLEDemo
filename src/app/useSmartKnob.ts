@@ -9,12 +9,25 @@ import { connectWebSerial, webSerialAvailable, type KnobConnection } from '../sm
 
 export type KnobStatus = 'unavailable' | 'disconnected' | 'connecting' | 'connected';
 
+/** Latest raw reading from the knob, for drawing the dial. */
+export interface KnobReading {
+  position: number;
+  sub: number;
+  /** Detent width in radians from the config in effect. */
+  width: number;
+  at: number;
+}
+
 export interface KnobView {
   status: KnobStatus;
   mode: KnobMode;
   speed: number;
+  /** Updated on every state message (read it in an animation frame, not render). */
+  reading: { current: KnobReading | null };
   connect(): Promise<void>;
   disconnect(): void;
+  /** Switch modes from the UI (same as pressing the knob). */
+  selectMode(mode: KnobMode): void;
 }
 
 export function useSmartKnob(player: Player, ctx: KnobContext, onMessage: (msg: string) => void): KnobView {
@@ -25,6 +38,7 @@ export function useSmartKnob(player: Player, ctx: KnobContext, onMessage: (msg: 
   const ctxRef = useRef(ctx);
   ctxRef.current = ctx;
   const connRef = useRef<KnobConnection | null>(null);
+  const reading = useRef<KnobReading | null>(null);
 
   const parts = useRef<{ client: SmartKnobClient; controller: KnobController } | null>(null);
   if (!parts.current) {
@@ -45,6 +59,12 @@ export function useSmartKnob(player: Player, ctx: KnobContext, onMessage: (msg: 
     );
     const client: SmartKnobClient = new SmartKnobClient({
       onState(state) {
+        reading.current = {
+          position: state.currentPosition ?? 0,
+          sub: state.subPositionUnit ?? 0,
+          width: state.config?.positionWidthRadians ?? 0,
+          at: performance.now(),
+        };
         controller.onState(state, ctxRef.current);
         setMode(controller.mode);
       },
@@ -70,7 +90,8 @@ export function useSmartKnob(player: Player, ctx: KnobContext, onMessage: (msg: 
         setSpeed(0);
         if (err) onMessage(`SmartKnob disconnected: ${err.message}`);
       });
-      controller.start(ctxRef.current);
+      reading.current = null;
+      controller.start(ctxRef.current); // always starts in Scroll mode
       setMode(controller.mode);
       client.requestState();
       setStatus('connected');
@@ -88,5 +109,15 @@ export function useSmartKnob(player: Player, ctx: KnobContext, onMessage: (msg: 
     void connRef.current?.close();
   }, []);
 
-  return { status, mode, speed, connect, disconnect };
+  const selectMode = useCallback(
+    (m: KnobMode) => {
+      if (status !== 'connected' || m === controller.mode) return;
+      controller.setMode(m, ctxRef.current);
+      setMode(m);
+      setSpeed(0);
+    },
+    [status, controller],
+  );
+
+  return { status, mode, speed, reading, connect, disconnect, selectMode };
 }

@@ -433,6 +433,7 @@ export function Timeline(props: Props) {
                     project={project}
                     zoom={zoom}
                     selected={selected.has(c.id)}
+                    hotFrame={playing ? null : Math.round(playhead)}
                     onPointerDown={(e) => onClipDown(e, c)}
                     onPointerMove={onClipMove}
                     onPointerUp={(e) => onClipUp(e, c)}
@@ -552,6 +553,8 @@ interface ClipViewProps {
   project: Project;
   zoom: number;
   selected: boolean;
+  /** Playhead frame when parked; clip edges exactly there are highlighted. */
+  hotFrame: number | null;
   onPointerDown(e: RPointerEvent<HTMLDivElement>): void;
   onPointerMove(e: RPointerEvent<HTMLDivElement>): void;
   onPointerUp(e: RPointerEvent<HTMLDivElement>): void;
@@ -559,7 +562,7 @@ interface ClipViewProps {
   onLostPointerCapture(): void;
 }
 
-function ClipView({ clip, project, zoom, selected, ...h }: ClipViewProps) {
+function ClipView({ clip, project, zoom, selected, hotFrame, ...h }: ClipViewProps) {
   const kind = clip.kind === 'text' ? 'text' : clipTrackKind(project, clip);
   const media = clip.kind === 'media' ? project.media[clip.mediaId] : undefined;
   const label = clip.kind === 'text' ? clip.text : (media?.name ?? 'Missing media');
@@ -567,7 +570,9 @@ function ClipView({ clip, project, zoom, selected, ...h }: ClipViewProps) {
   const vis = media ? visuals.get(media.id) : undefined;
   return (
     <div
-      className={`clip clip-${kind}${selected ? ' selected' : ''}`}
+      className={`clip clip-${kind}${selected ? ' selected' : ''}${hotFrame === clip.start ? ' hot-in' : ''}${
+        hotFrame === clipEnd(clip) ? ' hot-out' : ''
+      }`}
       style={{ transform: `translateX(${clip.start * zoom}px)`, width: w }}
       data-testid="clip"
       data-clip-id={clip.id}
