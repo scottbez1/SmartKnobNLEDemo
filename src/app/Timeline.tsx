@@ -23,6 +23,8 @@ import {
 } from '../core/timeline.ts';
 import { clipEnd, type Clip, type MediaClip, type Project, type Track } from '../core/types.ts';
 import { thumbAt, visuals, type MediaVisuals } from '../media/visuals.ts';
+import { addPoint, dbToGain, evalEnvelope, movePoint, removePoint, withGainEnvelope } from '../core/envelope.ts';
+import { withParam } from '../core/params.ts';
 import { timecode } from './format.ts';
 import { Icon } from './icons.tsx';
 
@@ -434,6 +436,11 @@ export function Timeline(props: Props) {
                     zoom={zoom}
                     selected={selected.has(c.id)}
                     hotFrame={playing ? null : Math.round(playhead)}
+                    onGainEdit={(next, commit) => {
+                      const p = { ...base, clips: base.clips.map((x) => (x.id === next.id ? next : x)) };
+                      props.onPreview(p);
+                      if (commit) props.onCommitPreview();
+                    }}
                     onPointerDown={(e) => onClipDown(e, c)}
                     onPointerMove={onClipMove}
                     onPointerUp={(e) => onClipUp(e, c)}
@@ -555,6 +562,8 @@ interface ClipViewProps {
   selected: boolean;
   /** Playhead frame when parked; clip edges exactly there are highlighted. */
   hotFrame: number | null;
+  /** A volume/keyframe edit from the gain line; `commit` on release. */
+  onGainEdit(next: Clip, commit: boolean): void;
   onPointerDown(e: RPointerEvent<HTMLDivElement>): void;
   onPointerMove(e: RPointerEvent<HTMLDivElement>): void;
   onPointerUp(e: RPointerEvent<HTMLDivElement>): void;
@@ -562,7 +571,7 @@ interface ClipViewProps {
   onLostPointerCapture(): void;
 }
 
-function ClipView({ clip, project, zoom, selected, hotFrame, ...h }: ClipViewProps) {
+function ClipView({ clip, project, zoom, selected, hotFrame, onGainEdit, ...h }: ClipViewProps) {
   const kind = clip.kind === 'text' ? 'text' : clipTrackKind(project, clip);
   const media = clip.kind === 'media' ? project.media[clip.mediaId] : undefined;
   const label = clip.kind === 'text' ? clip.text : (media?.name ?? 'Missing media');
@@ -589,9 +598,13 @@ function ClipView({ clip, project, zoom, selected, hotFrame, ...h }: ClipViewPro
             fromSec={clip.sourceIn / project.fps}
             seconds={clip.duration / project.fps}
             width={w}
+            clip={clip}
           />
         )}
       </span>
+      {kind === 'audio' && clip.kind === 'media' && (
+        <GainLine clip={clip} zoom={zoom} width={w} selected={selected} onEdit={onGainEdit} />
+      )}
       <span className="clip-name">
         {clip.linkId && <Icon name="link" size={10} />}
         {kind === 'text' && <Icon name="text" size={11} />}
@@ -628,9 +641,19 @@ function Filmstrip(props: { clip: MediaClip; fps: number; zoom: number; width: n
   return <>{tiles}</>;
 }
 
-function Waveform(props: { peaks: Float32Array; perSec: number; fromSec: number; seconds: number; width: number }) {
+function Waveform(props: {
+  peaks: Float32Array;
+  perSec: number;
+  fromSec: number;
+  seconds: number;
+  width: number;
+  /** Drawn at its playback level (volume and keyframes). */
+  clip: MediaClip;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const { peaks, perSec, fromSec, seconds, width } = props;
+  const { peaks, perSec, fromSec, seconds, width, clip } = props;
+  const base = clip.attrs?.gain ?? 0;
+  const env = clip.envelopes?.gain;
   const cssW = Math.min(width, 4000);
   useEffect(() => {
     const c = ref.current;
@@ -649,12 +672,137 @@ function Waveform(props: { peaks: Float32Array; perSec: number; fromSec: number;
       const b = Math.max(a + 1, Math.floor((fromSec + ((x + 1) / cols) * seconds) * perSec));
       let m = 0;
       for (let i = a; i < b && i < peaks.length; i++) if (peaks[i] > m) m = peaks[i];
+      const srcFrame = clip.sourceIn + (x / cols) * clip.duration;
+      m = Math.min(1, m * dbToGain(base + evalEnvelope(env, srcFrame, 0)));
       // A gentle curve keeps quiet passages visible.
       const hh = Math.sqrt(m) * mid * 0.95;
       ctx.fillRect(x, mid - hh, 1, Math.max(1, hh * 2));
     }
-  }, [peaks, perSec, fromSec, seconds, cssW]);
+  }, [peaks, perSec, fromSec, seconds, cssW, clip.sourceIn, clip.duration, base, env]);
   return <canvas ref={ref} className="wave" style={{ width: cssW }} />;
+}
+
+// -- volume line --------------------------------------------------------------
+
+const DB_TOP = 12;
+const DB_BOTTOM = -60;
+/** Vertical position (0 = top, 1 = bottom) for a level in dB. */
+const dbToY = (db: number) => Math.max(0, Math.min(1, (DB_TOP - db) / (DB_TOP - DB_BOTTOM)));
+const yToDb = (y: number) => DB_TOP - y * (DB_TOP - DB_BOTTOM);
+
+/**
+ * The clip's volume as a line over its waveform. Drag the line to change the
+ * clip volume; when the clip is selected, drag keyframe points, double-click
+ * the line to add one, double-click a point to remove it.
+ */
+function GainLine(props: {
+  clip: MediaClip;
+  zoom: number;
+  width: number;
+  selected: boolean;
+  onEdit(next: Clip, commit: boolean): void;
+}) {
+  const { clip, zoom, width, selected } = props;
+  const svg = useRef<SVGSVGElement>(null);
+  const drag = useRef<{ id: number; kind: 'line' | number; y0: number; db0: number; last: Clip } | null>(null);
+  const base = clip.attrs?.gain ?? 0;
+  const pts = clip.envelopes?.gain ?? [];
+  const w = Math.min(width, 4000);
+  const xFor = (t: number) => ((t - clip.sourceIn) / clip.duration) * w;
+
+  // Line: keyframes inside the clip plus the values at both edges.
+  const inside = pts.filter((p) => p.t > clip.sourceIn && p.t < clip.sourceIn + clip.duration);
+  const line = [
+    { x: 0, db: base + evalEnvelope(pts, clip.sourceIn, 0) },
+    ...inside.map((p) => ({ x: xFor(p.t), db: base + p.v })),
+    { x: w, db: base + evalEnvelope(pts, clip.sourceIn + clip.duration, 0) },
+  ];
+
+  const height = () => svg.current?.getBoundingClientRect().height || 30;
+  const localX = (clientX: number) => clientX - (svg.current?.getBoundingClientRect().left ?? 0);
+  const roundDb = (db: number) => {
+    const r = Math.round(db * 10) / 10;
+    return Math.abs(r) < 0.6 ? 0 : r; // a little stickiness at 0 dB
+  };
+
+  const onDown = (e: RPointerEvent<Element>, kind: 'line' | number) => {
+    if (!selected) return; // first tap selects the clip
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    const db0 = kind === 'line' ? base : pts[kind].v;
+    drag.current = { id: e.pointerId, kind, y0: e.clientY, db0, last: clip };
+  };
+  const onMove = (e: RPointerEvent<Element>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    e.stopPropagation();
+    const ddb = -((e.clientY - d.y0) / height()) * (DB_TOP - DB_BOTTOM);
+    let next: Clip;
+    if (d.kind === 'line') {
+      next = withParam(clip, 'gain', roundDb(d.db0 + ddb));
+    } else {
+      const t = clip.sourceIn + (localX(e.clientX) / w) * clip.duration;
+      const v = Math.max(DB_BOTTOM, Math.min(DB_TOP, roundDb(d.db0 + ddb)));
+      next = withGainEnvelope(clip, movePoint(pts, d.kind, t, v));
+    }
+    d.last = next;
+    props.onEdit(next, false);
+  };
+  const onUp = (e: RPointerEvent<Element>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    e.stopPropagation();
+    drag.current = null;
+    if (d.last !== clip) props.onEdit(d.last, true);
+  };
+  const addAt = (e: React.MouseEvent) => {
+    if (!selected) return;
+    e.stopPropagation();
+    const t = clip.sourceIn + (localX(e.clientX) / w) * clip.duration;
+    props.onEdit(withGainEnvelope(clip, addPoint(pts, t, evalEnvelope(pts, t, 0))), true);
+  };
+  const removeAt = (e: React.MouseEvent, i: number) => {
+    e.stopPropagation();
+    props.onEdit(withGainEnvelope(clip, removePoint(pts, i)), true);
+  };
+
+  const pathD = line.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${(dbToY(p.db) * 100).toFixed(2)}`).join(' ');
+  return (
+    <div className={`gain-wrap${selected ? ' editable' : ''}`} style={{ width: w }} data-testid="gain-line">
+      <svg ref={svg} className="gain-line" viewBox={`0 0 ${w} 100`} preserveAspectRatio="none">
+        <path d={pathD} className="gain-path" vectorEffect="non-scaling-stroke" />
+        {selected && (
+          <path
+            d={pathD}
+            className="gain-hit"
+            vectorEffect="non-scaling-stroke"
+            onPointerDown={(e) => onDown(e, 'line')}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onDoubleClick={addAt}
+            data-testid="gain-hit"
+          >
+            <title>{`Volume ${base > 0 ? '+' : ''}${base.toFixed(1)} dB · drag to change · double-click to add a keyframe`}</title>
+          </path>
+        )}
+      </svg>
+      {pts.map((p, i) =>
+        p.t < clip.sourceIn || p.t > clip.sourceIn + clip.duration ? null : (
+          <span
+            key={i}
+            className="gain-pt"
+            style={{ left: xFor(p.t), top: `${dbToY(base + p.v) * 100}%` }}
+            title={`${(base + p.v).toFixed(1)} dB · drag to move · double-click to remove`}
+            onPointerDown={(e) => onDown(e, i)}
+            onPointerMove={onMove}
+            onPointerUp={onUp}
+            onDoubleClick={(e) => removeAt(e, i)}
+            data-testid="gain-point"
+          />
+        ),
+      )}
+    </div>
+  );
 }
 
 /** The clip's whole source media, drawn behind it while trimming. */

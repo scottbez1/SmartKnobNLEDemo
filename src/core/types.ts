@@ -37,6 +37,41 @@ interface ClipBase {
   transitionOut?: Transition;
   /** Clips sharing a link id (a video clip and its audio) edit together. */
   linkId?: string;
+  /** Static attribute values (see core/params.ts); unset means the default. */
+  attrs?: ClipAttrs;
+  /** Keyframed attributes (see core/envelope.ts). */
+  envelopes?: ClipEnvelopes;
+}
+
+/** Static per-clip attributes. */
+export interface ClipAttrs {
+  /** Audio level offset in dB. */
+  gain?: number;
+  /** Picture scale in percent. */
+  zoomX?: number;
+  zoomY?: number;
+  /** Picture offset in percent of the frame width/height. */
+  posX?: number;
+  posY?: number;
+  /** Rotation in degrees, clockwise. */
+  rotation?: number;
+  /** Opacity in percent. */
+  opacity?: number;
+}
+
+/**
+ * A keyframe. `t` is in SOURCE frames (the clip's media time), so keyframes
+ * stay with the content when the clip is moved, trimmed or split.
+ */
+export interface EnvelopePoint {
+  t: number;
+  v: number;
+}
+
+/** Keyframed attributes. Only audio gain is keyframable for now. */
+export interface ClipEnvelopes {
+  /** dB, added to the static gain. */
+  gain?: EnvelopePoint[];
 }
 
 export interface MediaClip extends ClipBase {

@@ -55,6 +55,7 @@ import {
 import { ProjectsDialog } from './ProjectsDialog.tsx';
 import { EnvironmentBanner } from './EnvironmentBanner.tsx';
 import { KnobPanel } from './KnobPanel.tsx';
+import { AttributesDrawer } from './AttributesDrawer.tsx';
 import { editorReducer, initEditor } from './editorState.ts';
 import { ExportDialog } from './ExportDialog.tsx';
 import { SettingsDialog } from './SettingsDialog.tsx';
@@ -95,6 +96,7 @@ export function App() {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [projectName, setProjectName] = useState(DEMO_NAME);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [attrsOpen, setAttrsOpen] = useState(false);
   const current = useRef({ id: projectId, name: projectName, project: committed });
   current.current = { id: projectId, name: projectName, project: committed };
 
@@ -700,6 +702,7 @@ export function App() {
         project={committed}
         onEdge={setEdge}
         onDeleteTransition={deleteTransition}
+        onAttributes={() => setAttrsOpen(true)}
         onText={(text) =>
           single &&
           apply((p) => ({
@@ -746,6 +749,24 @@ export function App() {
             player.seek(Math.round(playhead * k));
             if (k !== 1) setZoom((z) => z / k);
           }}
+        />
+      )}
+
+      {attrsOpen && (
+        <AttributesDrawer
+          project={project}
+          clipIds={single ? withLinked(committed, [single.id]) : []}
+          playhead={Math.round(playhead)}
+          onPreview={(update, clipId) =>
+            dispatch({
+              type: 'preview',
+              project: { ...committed, clips: committed.clips.map((c) => (c.id === clipId ? update(c) : c)) },
+            })
+          }
+          onCommit={(update, clipId) =>
+            apply((p) => ({ ...p, clips: p.clips.map((c) => (c.id === clipId ? update(c) : c)) }))
+          }
+          onClose={() => setAttrsOpen(false)}
         />
       )}
 
@@ -827,6 +848,7 @@ function Inspector(props: {
   project: Project;
   onEdge(clipId: string, edge: Edge, type: TransitionType | null, duration: number): void;
   onDeleteTransition(): void;
+  onAttributes(): void;
   onText(text: string): void;
 }) {
   const { clip, project, transition } = props;
@@ -900,6 +922,9 @@ function Inspector(props: {
           />
         </label>
       )}
+      <button className="btn" onClick={props.onAttributes} title="Volume, zoom, position, rotation, opacity" data-testid="open-attributes">
+        Attributes
+      </button>
       <TransitionFields
         id="clip-in"
         label="Start"

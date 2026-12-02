@@ -10,6 +10,9 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Picture and sound placed as linked clips that edit together (linked selection can be turned off)
 - Selection and Blade tools; move (including across tracks), trim, split, delete, copy/paste, snapping, undo/redo
 - Filmstrip thumbnails on video clips, waveforms on audio clips, stereo level meters
+- Clip attributes drawer: zoom, position, rotation and opacity for picture; volume for sound
+- Volume keyframes, edited on the timeline (the yellow line on audio clips) or in the drawer (see `docs/ENVELOPES.md`)
+- Per-track snapping, edge highlight when the playhead sits on a cut, and a SmartKnob panel
 - Cross dissolve and dip to black/white transitions
 - Real-time canvas preview with mixed audio
 - Frame-accurate export to MP4 or WebM, with audio (WebCodecs)
@@ -93,7 +96,7 @@ variable `PAGES_ENABLED` = `true`. Pushes to `main` then deploy.
 | `src/media/` | File decoding (Mediabunny) and generated demo media |
 | `src/smartknob/` | Wire framing, protocol client, mode logic, Web Serial transport |
 | `src/app/` | React UI |
-| `public/demo/` | Big Buck Bunny demo clips (© Blender Foundation, CC BY 3.0; see CREDITS.txt) |
+| `public/demo/` | Big Buck Bunny demo clips (© Blender Foundation, CC BY 3.0) and synthesized sound effects (CC0, `scripts/make-sfx.mjs`); see CREDITS.txt |
 | `proto/` | `smartknob.proto`, vendored from the SmartKnob repo (`npm run proto` regenerates `src/smartknob/proto/`) |
 | `tests/unit/` | Node test runner tests |
 | `tests/e2e/` | Playwright tests, including a simulated SmartKnob behind a mocked serial port |

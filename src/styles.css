@@ -337,6 +337,9 @@ button:disabled {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.bin-credit span {
+  display: block;
+}
 .bin-credit {
   margin: auto 0 0;
   padding: 8px 12px 10px;
@@ -1464,9 +1467,12 @@ button:disabled {
   gap: 1px;
   min-height: 0;
   background: var(--line);
+  /* Size to the viewer's row instead of growing it: the media pool scrolls. */
+  contain: size;
 }
 .left-col .bin {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-height: 90px;
 }
 .knob-panel {
   flex: none;
@@ -1604,5 +1610,201 @@ button:disabled {
   }
   .left-col {
     display: contents;
+  }
+}
+
+/* ---------- volume line on audio clips ---------- */
+.gain-wrap {
+  position: absolute;
+  left: 0;
+  top: 17px;
+  bottom: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.gain-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.gain-path {
+  fill: none;
+  stroke: #ffd36b;
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+.gain-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.gain-wrap.editable .gain-path {
+  stroke-width: 2;
+  opacity: 1;
+}
+.gain-pt {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  margin: -4.5px 0 0 -4.5px;
+  transform: rotate(45deg);
+  background: #ffd36b;
+  border: 1px solid #000;
+  pointer-events: none;
+}
+.gain-wrap.editable .gain-pt {
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+}
+/* Bigger grab area for the keyframe points. */
+.gain-wrap.editable .gain-pt::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+@media (pointer: coarse) {
+  .gain-wrap.editable .gain-pt::after {
+    inset: -13px;
+  }
+  .gain-hit {
+    stroke-width: 24;
+  }
+}
+
+/* ---------- attributes drawer ---------- */
+.attrs {
+  position: fixed;
+  top: calc(40px + env(safe-area-inset-top, 0px));
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  width: min(340px, 100%);
+  display: flex;
+  flex-direction: column;
+  padding-right: env(safe-area-inset-right, 0px);
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 30px rgb(0 0 0 / 0.35);
+}
+.attrs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.attrs-head h2 {
+  margin: 0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.attrs-clip {
+  font-size: 13px;
+  font-weight: 600;
+}
+.attrs-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 14px 16px;
+}
+.attrs-group h3 {
+  margin: 12px 0 6px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.attr-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 12px;
+}
+.attr-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.attr-num {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.attr-num input,
+.keyframe-list input {
+  width: 58px;
+  height: 24px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px var(--font-mono);
+  text-align: right;
+}
+.attr-unit {
+  width: 18px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.keyframes {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+}
+.keyframes-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.keyframes-head span {
+  margin-right: auto;
+}
+.keyframe-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.keyframe-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.kf-time {
+  flex: 1;
+  font: 11px var(--font-mono);
+  color: var(--muted);
+}
+.attrs-note {
+  margin: 10px 0 0;
+  font-size: 11px;
+  color: var(--faint);
+}
+@media (max-width: 720px) {
+  .attrs {
+    top: auto;
+    left: 0;
+    width: 100%;
+    height: 58vh;
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    box-shadow: 0 -12px 30px rgb(0 0 0 / 0.45);
   }
 }

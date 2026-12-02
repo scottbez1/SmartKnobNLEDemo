@@ -2,8 +2,39 @@
 // Shared by live preview (AudioContext) and export (OfflineAudioContext).
 
 import { audioSegments } from '../core/compose.ts';
-import type { Project } from '../core/types.ts';
+import type { MediaClip, Project } from '../core/types.ts';
+import { dbToGain, evalEnvelope, sourceFrameAt } from '../core/envelope.ts';
 import type { MediaRegistry } from './render.ts';
+
+/**
+ * Program a clip's volume (static gain plus keyframes, in dB) onto an
+ * AudioParam, from timeline frame `from` to `to`.
+ */
+function scheduleLevel(
+  param: AudioParam,
+  clip: MediaClip,
+  fps: number,
+  fromFrame: number,
+  when: number,
+  startAt: number,
+  from: number,
+  to: number,
+): void {
+  const base = clip.attrs?.gain ?? 0;
+  const pts = clip.envelopes?.gain;
+  const at = (frame: number) => when + (frame - fromFrame) / fps;
+  const dbAt = (frame: number) => base + evalEnvelope(pts, sourceFrameAt(clip, frame), 0);
+  param.setValueAtTime(dbToGain(dbAt(from)), startAt);
+  if (!pts || pts.length === 0) return;
+  // Ramp linearly between keyframes inside the range. (Linear in gain, not dB:
+  // close enough between nearby points, and what Web Audio can do natively.)
+  for (const p of pts) {
+    const frame = clip.start + (p.t - clip.sourceIn);
+    if (frame <= from || frame >= to) continue;
+    param.linearRampToValueAtTime(dbToGain(base + p.v), at(frame));
+  }
+  param.linearRampToValueAtTime(dbToGain(dbAt(to)), at(to));
+}
 
 export interface Scheduled {
   stop(): void;
@@ -37,8 +68,10 @@ export function scheduleAudio(
 
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    const gain = ctx.createGain();
-    src.connect(gain).connect(destination);
+    const gain = ctx.createGain(); // transition fades
+    const level = ctx.createGain(); // clip volume and its keyframes
+    src.connect(gain).connect(level).connect(destination);
+    scheduleLevel(level.gain, seg.clip, fps, fromFrame, when, startAt, seg.start + skip, seg.end);
 
     // Fade envelopes, in absolute context time.
     const segStartT = when + (seg.start - fromFrame) / fps;

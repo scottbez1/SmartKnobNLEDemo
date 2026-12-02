@@ -6,3 +6,7 @@ https://creativecommons.org/licenses/by/3.0/
 Re-encoded to 8-second 1920x1080 24 fps H.264 + stereo AAC clips for the
 editor's demo project. Source: big_buck_bunny_1080p_h264.mov from
 https://download.blender.org/peach/bigbuckbunny_movies/
+
+The sound effects in sfx/ (whoosh, pop, chime, thud) were synthesized by
+scripts/make-sfx.mjs for this project and are dedicated to the public domain
+(CC0).

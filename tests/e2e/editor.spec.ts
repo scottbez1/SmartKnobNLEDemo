@@ -1,8 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
+import { demoProject } from '../../src/demo.ts';
+import { editPoints, totalFrames } from '../../src/core/timeline.ts';
 
 const clips = (page: Page) => page.getByTestId('clip');
 const timecode = (page: Page) => page.getByTestId('timecode');
-const DEMO_CLIPS = 14; // six Big Buck Bunny clips with linked audio, and two titles
+// The demo's layout, computed from the demo project itself.
+const DEMO = demoProject();
+const DEMO_CLIPS = DEMO.clips.length;
+const EDITS = editPoints(DEMO).map((f) => Math.min(f, totalFrames(DEMO) - 1));
+const tcAt = (f: number) => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `00:00:${p(Math.floor(f / 24))}:${p(f % 24)}`;
+};
 
 test('demo project loads and renders a frame', async ({ page }) => {
   await page.goto('/');
@@ -213,6 +222,7 @@ test.describe('pro editing', () => {
     const aid = await a.getAttribute('data-clip-id');
     const video = page.locator(`[data-clip-id="${vid}"]`);
     const audio = page.locator(`[data-clip-id="${aid}"]`);
+    await audio.scrollIntoViewIfNeeded();
     const vb = (await video.boundingBox())!;
     const ab = (await audio.boundingBox())!;
     await video.click({ position: { x: vb.width / 2, y: vb.height / 2 } });
@@ -241,11 +251,11 @@ test.describe('pro editing', () => {
     await expect(clips(page)).toHaveCount(DEMO_CLIPS); // app is mounted and listening
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowDown');
-    await expect(timecode(page)).toHaveText('00:00:00:18'); // title starts
+    await expect(timecode(page)).toHaveText(tcAt(EDITS[1]));
     await page.keyboard.press('ArrowDown');
-    await expect(timecode(page)).toHaveText('00:00:03:18'); // title ends
+    await expect(timecode(page)).toHaveText(tcAt(EDITS[2]));
     await page.keyboard.press('ArrowUp');
-    await expect(timecode(page)).toHaveText('00:00:00:18');
+    await expect(timecode(page)).toHaveText(tcAt(EDITS[1]));
     await page.keyboard.press('l');
     await page.keyboard.press('l');
     await expect(page.locator('.viewer-speed')).toHaveText(/2×/);
@@ -261,6 +271,7 @@ test.describe('timeline drawing', () => {
     await page.goto('/');
     const id = await page.locator('[data-track="V1"] [data-testid="clip"]').nth(2).getAttribute('data-clip-id');
     const clip = page.locator(`[data-clip-id="${id}"]`);
+    await page.locator('[data-track="A1"]').scrollIntoViewIfNeeded();
     const b = (await clip.boundingBox())!;
     await clip.click({ position: { x: b.width / 2, y: b.height / 2 } });
     const h = (await clip.locator('[data-handle="trimEnd"]').boundingBox())!;
@@ -352,7 +363,8 @@ test.describe('transitions', () => {
     await page.mouse.click(tl.x + tl.width - 12, lane.y + lane.height / 2);
     await expect(page.locator('.inspector.empty')).toBeVisible();
     await page.keyboard.press('Home');
-    for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowDown'); // 0:18 3:18 4:12 9:12 13:12 18:00
+    const target = EDITS.indexOf(432); // the Rodents → The plan picture cut at 18:00
+    for (let i = 0; i < target; i++) await page.keyboard.press('ArrowDown');
     await expect(timecode(page)).toHaveText('00:00:18:00');
     await page.getByTestId('add-transition').click();
     await expect(page.locator('[data-track="V1"] [data-testid="transition"]')).toHaveCount(before + 1);
@@ -435,5 +447,81 @@ test.describe('small improvements', () => {
     const box = (await tl.boundingBox())!;
     expect(head.x).toBeGreaterThan(box.x);
     expect(head.x).toBeLessThan(box.x + box.width);
+  });
+});
+
+test.describe('envelopes and attributes', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse');
+
+  test('volume line: drag to change the clip volume, double-click to add and remove keyframes', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    // The Butterfly sound clip on A1 (no keyframes yet).
+    const a = page.locator('[data-track="A1"] [data-testid="clip"]').nth(2);
+    const id = await a.getAttribute('data-clip-id');
+    const clip = page.locator(`[data-clip-id="${id}"]`);
+    await clip.scrollIntoViewIfNeeded();
+    const b = (await clip.boundingBox())!;
+    await clip.click({ position: { x: b.width / 2, y: b.height - 6 } });
+    await expect(clip).toHaveClass(/selected/);
+    const hit = clip.getByTestId('gain-hit');
+    await expect(hit.locator('title')).toHaveText(/Volume \+?0\.0 dB/);
+
+    // Drag the line down: the clip gets quieter.
+    const line = (await clip.getByTestId('gain-line').boundingBox())!;
+    const y0 = line.y + line.height * (12 / 72); // 0 dB
+    const x = line.x + line.width / 3;
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+    await page.mouse.move(x, y0 + line.height * 0.2, { steps: 5 });
+    await page.mouse.up();
+    await expect(hit.locator('title')).toHaveText(/Volume -1\d\.\d dB/);
+
+    // Double-click the line to add a keyframe, double-click the keyframe to remove it.
+    const yNow = line.y + line.height * ((12 + 14.4) / 72);
+    await page.mouse.dblclick(line.x + line.width / 2, yNow);
+    await expect(clip.getByTestId('gain-point')).toHaveCount(1);
+    await clip.getByTestId('gain-point').dblclick();
+    await expect(clip.getByTestId('gain-point')).toHaveCount(0);
+    await page.keyboard.press('Control+z'); // undo the removal
+    await expect(clip.getByTestId('gain-point')).toHaveCount(1);
+  });
+
+  test('attributes drawer: picture zoom changes the frame; volume keyframe at the playhead', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    // Park on the Butterfly shot, clear of titles and the cutaway.
+    const target = 9.6 * 24;
+    for (let i = 0; i < target; i++) await page.keyboard.press('ArrowRight');
+    const corner = () =>
+      page.getByTestId('preview').evaluate((c: HTMLCanvasElement) => {
+        const d = c.getContext('2d')!.getImageData(20, 20, 1, 1).data;
+        return d[0] + d[1] + d[2];
+      });
+    await expect.poll(corner).toBeGreaterThan(30);
+
+    const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(2);
+    await v.scrollIntoViewIfNeeded();
+    await v.click();
+    await page.getByTestId('open-attributes').click();
+    const drawer = page.getByTestId('attributes');
+    await expect(drawer).toContainText('Butterfly.mp4');
+    // Zoom out to 50%: the frame's corner becomes black background.
+    for (const id of ['Zoom X', 'Zoom Y']) {
+      const input = drawer.getByLabel(`${id} (%)`);
+      await input.fill('50');
+      await input.press('Tab');
+    }
+    await expect.poll(corner).toBeLessThan(10);
+    // Undo brings it back.
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect.poll(corner).toBeGreaterThan(30);
+
+    // The linked sound's volume keyframes: add one at the playhead.
+    await drawer.getByTestId('add-keyframe').click();
+    await expect(drawer.locator('.keyframe-list li')).toHaveCount(1);
+    // ...and it shows on that clip's volume line (the Butterfly sound, A1's third clip).
+    await expect(page.locator('[data-track="A1"] [data-testid="clip"]').nth(2).getByTestId('gain-point')).toHaveCount(1);
   });
 });

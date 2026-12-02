@@ -1,7 +1,7 @@
 // Draws one composited timeline frame to a 2D canvas.
 
 import { trackFrameAt, videoTracksBottomUp, type Layer } from '../core/compose.ts';
-import type { Project, TextClip } from '../core/types.ts';
+import type { ClipAttrs, Project, TextClip } from '../core/types.ts';
 import type { Drawable, MediaSourceHandle } from '../media/sources.ts';
 
 export type MediaRegistry = Map<string, MediaSourceHandle>;
@@ -48,9 +48,13 @@ export async function renderFrame(
   ctx.fillRect(0, 0, W, H);
   tracks.forEach((tf, i) => {
     for (const { layer, image } of prepared[i]) {
-      ctx.globalAlpha = clamp01(layer.alpha);
+      const a = layer.clip.attrs;
+      ctx.globalAlpha = clamp01(layer.alpha * ((a?.opacity ?? 100) / 100));
+      ctx.save();
+      applyTransform(ctx, a, W, H);
       if (layer.clip.kind === 'text') drawTitle(ctx, layer.clip, W, H);
       else if (image) drawContain(ctx, image, W, H);
+      ctx.restore();
     }
     if (tf.overlay && tf.overlay.alpha > 0) {
       ctx.globalAlpha = clamp01(tf.overlay.alpha);
@@ -59,6 +63,21 @@ export async function renderFrame(
     }
   });
   ctx.restore();
+}
+
+/** Zoom, rotate and move about the frame center (no-op for defaults). */
+function applyTransform(ctx: Ctx2D, a: ClipAttrs | undefined, W: number, H: number): void {
+  if (!a) return;
+  const sx = (a.zoomX ?? 100) / 100;
+  const sy = (a.zoomY ?? 100) / 100;
+  const r = ((a.rotation ?? 0) * Math.PI) / 180;
+  const dx = ((a.posX ?? 0) / 100) * W;
+  const dy = ((a.posY ?? 0) / 100) * H;
+  if (sx === 1 && sy === 1 && r === 0 && dx === 0 && dy === 0) return;
+  ctx.translate(W / 2 + dx, H / 2 + dy);
+  ctx.rotate(r);
+  ctx.scale(sx, sy);
+  ctx.translate(-W / 2, -H / 2);
 }
 
 function clamp01(x: number): number {

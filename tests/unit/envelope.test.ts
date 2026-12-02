@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addPoint, evalEnvelope, movePoint, removePoint, rescalePoints, withGainEnvelope, dbToGain } from '../../src/core/envelope.ts';
+import { PARAM_BY_ID, paramValue, withParam } from '../../src/core/params.ts';
+import { changeFrameRate, emptyProject, addClip } from '../../src/core/timeline.ts';
+import type { MediaClip } from '../../src/core/types.ts';
+
+test('envelope evaluation is flat outside the points and linear between', () => {
+  const pts = [
+    { t: 10, v: 0 },
+    { t: 20, v: -20 },
+  ];
+  assert.equal(evalEnvelope(undefined, 5, 3), 3);
+  assert.equal(evalEnvelope(pts, 0), 0);
+  assert.equal(evalEnvelope(pts, 15), -10);
+  assert.equal(evalEnvelope(pts, 99), -20);
+});
+
+test('adding, moving and removing points keeps them ordered', () => {
+  let pts = addPoint(undefined, 20, -6);
+  pts = addPoint(pts, 5.4, 0);
+  assert.deepEqual(pts.map((p) => p.t), [5, 20]);
+  pts = addPoint(pts, 20, -3); // replaces
+  assert.equal(pts.length, 2);
+  assert.equal(pts[1].v, -3);
+  pts = movePoint(pts, 0, 50, 1); // can't pass its neighbour
+  assert.equal(pts[0].t, 19);
+  assert.deepEqual(removePoint(pts, 0).map((p) => p.t), [20]);
+});
+
+test('dB to gain', () => {
+  assert.equal(dbToGain(0), 1);
+  assert.ok(Math.abs(dbToGain(-6) - 0.501) < 0.001);
+  assert.equal(dbToGain(-60), 0);
+});
+
+test('params: defaults are not stored; values are clamped', () => {
+  const c: MediaClip = { id: 'a', kind: 'media', mediaId: 'm', trackId: 't', start: 0, duration: 10, sourceIn: 0 };
+  assert.equal(paramValue(c, 'opacity'), 100);
+  const c2 = withParam(c, 'zoomX', 1000);
+  assert.equal(c2.attrs?.zoomX, PARAM_BY_ID.zoomX.max);
+  const c3 = withParam(c2, 'zoomX', 100);
+  assert.equal(c3.attrs, undefined);
+  assert.equal(withGainEnvelope(c, []).envelopes, undefined);
+});
+
+test('keyframes keep their time when the frame rate changes', () => {
+  let p = emptyProject(30);
+  p = {
+    ...p,
+    media: { m: { id: 'm', name: 'm', mimeType: 'audio/wav', durationFrames: 300, durationSec: 10, hasVideo: false, hasAudio: true, source: { type: 'file' } } },
+  };
+  const a1 = p.tracks[1].id;
+  p = addClip(p, {
+    id: 'a', kind: 'media', mediaId: 'm', trackId: a1, start: 0, duration: 300, sourceIn: 0,
+    envelopes: { gain: [{ t: 30, v: 0 }, { t: 60, v: -12 }] },
+  });
+  const q = changeFrameRate(p, 24);
+  assert.deepEqual((q.clips[0] as MediaClip).envelopes!.gain!.map((x) => x.t), [24, 48]);
+  assert.deepEqual(rescalePoints([{ t: 1, v: 1 }, { t: 2, v: 2 }], 0.1), [{ t: 0, v: 2 }]);
+});
