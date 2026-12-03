@@ -603,6 +603,7 @@ test.describe('compositing', () => {
     const trans = page.locator('[data-track="V1"] [data-testid="transition"]').nth(1);
     const head = page.locator('[data-track="V1"] .tl-head');
     const tl = page.getByTestId('timeline');
+    await head.scrollIntoViewIfNeeded(); // V2's open curves push V1 down
     const hb = (await head.boundingBox())!;
     const tb = (await trans.boundingBox())!;
     await tl.evaluate((el, dx) => (el.scrollLeft += dx), tb.x - hb.x - 10);
@@ -613,5 +614,80 @@ test.describe('compositing', () => {
     const y = tb2.y + tb2.height / 2;
     const top = await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.tl-head'), [x, y]);
     expect(top).toBe(true);
+  });
+});
+
+test.describe('keyframes and automation lanes', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse');
+
+  test('expand a track, add an attribute curve, and add, move and remove keyframes', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    await expect(page.locator('[data-auto="V2"]')).toBeVisible(); // the demo opens V2's curves
+    // Open V1's curves and add Rotation.
+    const v1 = page.locator('[data-track="V1"]');
+    await v1.getByTestId('track-curves').click();
+    const auto = page.locator('[data-auto="V1"]');
+    await expect(auto).toBeVisible();
+    await auto.getByTestId('lane-add').click();
+    await auto.getByTestId('lane-add-rotation').click();
+    await expect(auto.getByTestId('lane-rotation')).toBeVisible();
+
+    // Double-click inside the Butterfly clip's curve area: one Rotation keyframe.
+    const butterflyId = await v1.getByTestId('clip').nth(2).getAttribute('data-clip-id');
+    const area = auto.locator(`[data-auto-clip-id="${butterflyId}"]`);
+    await area.scrollIntoViewIfNeeded();
+    const b = (await area.boundingBox())!;
+    await page.mouse.dblclick(b.x + b.width * 0.5, b.y + b.height * 0.5);
+    const points = area.getByTestId('auto-point');
+    await expect(points).toHaveCount(1);
+    await expect(points.first()).toHaveAttribute('title', /Rotation 0°/);
+
+    // Drag it up: rotation increases.
+    const p0 = (await points.first().boundingBox())!;
+    await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(p0.x + p0.width / 2, p0.y + p0.height / 2 - b.height * 0.25, { steps: 5 });
+    await page.mouse.up();
+    await expect(points.first()).toHaveAttribute('title', /Rotation (8\d|9\d)(\.\d)?°/);
+    // Undo, redo, then double-click to remove.
+    await page.keyboard.press('Control+z');
+    await expect(points.first()).toHaveAttribute('title', /Rotation 0°/);
+    await page.keyboard.press('Control+Shift+z');
+    await points.first().dblclick();
+    await expect(points).toHaveCount(0);
+    // Expanding is a view setting: undo doesn't collapse it.
+    await page.keyboard.press('Control+z');
+    await expect(auto).toBeVisible();
+  });
+
+  test('inspector keyframe button; keyed slider sets the value at the playhead and the picture follows', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const target = Math.round(9.6 * 24); // on the Butterfly shot, before the cutaway
+    for (let i = 0; i < target; i++) await page.keyboard.press('ArrowRight');
+    const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(2);
+    await v.scrollIntoViewIfNeeded();
+    await v.click();
+    const insp = page.getByTestId('inspector');
+    await insp.getByTestId('kf-opacity').click();
+    await expect(insp.getByTestId('kf-opacity')).toHaveAttribute('aria-pressed', 'true');
+    // Keyed: typing a value sets this keyframe; the picture goes black at the corner.
+    const corner = async () => {
+      await expect(page.getByTestId('preview')).toHaveAttribute('data-rendered-frame', String(target), { timeout: 10_000 });
+      return page.getByTestId('preview').evaluate((c: HTMLCanvasElement) => {
+        const d = c.getContext('2d')!.getImageData(30, 30, 1, 1).data;
+        return d[0] + d[1] + d[2];
+      });
+    };
+    expect(await corner()).toBeGreaterThan(60);
+    const input = insp.getByLabel('Opacity (%)');
+    await input.fill('0');
+    await input.press('Tab');
+    await expect.poll(corner).toBeLessThan(10);
+    // Clicking the diamond again removes the keyframe; opacity is back to its 100% static value.
+    await insp.getByTestId('kf-opacity').click();
+    await expect(insp.getByTestId('kf-opacity')).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(corner).toBeGreaterThan(60);
   });
 });

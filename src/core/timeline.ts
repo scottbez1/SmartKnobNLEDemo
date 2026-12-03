@@ -8,7 +8,7 @@
 // - A video clip carries its own audio, which plays on its video track.
 
 import { randomId } from './id.ts';
-import { rescalePoints } from './envelope.ts';
+import { rescaleEnvelopes } from './envelope.ts';
 import {
   clipEnd,
   type Clip,
@@ -124,7 +124,7 @@ export function removeTrack(p: Project, trackId: string): Project {
 export function updateTrack(
   p: Project,
   trackId: string,
-  patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'name' | 'snap'>>,
+  patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'name' | 'snap' | 'expanded' | 'lanes'>>,
 ): Project {
   return { ...p, tracks: p.tracks.map((t) => (t.id === trackId ? { ...t, ...patch } : t)) };
 }
@@ -515,8 +515,8 @@ export function changeFrameRate(p: Project, fps: number): Project {
     const duration = Math.max(1, conv(c.start + c.duration) - start);
     const transitionIn = c.transitionIn && { ...c.transitionIn, duration: Math.max(2, conv(c.transitionIn.duration)) };
     const transitionOut = c.transitionOut && { ...c.transitionOut, duration: Math.max(2, conv(c.transitionOut.duration)) };
-    if (c.kind !== 'media') return { ...c, start, duration, transitionIn, transitionOut };
-    const envelopes = c.envelopes?.gain ? { ...c.envelopes, gain: rescalePoints(c.envelopes.gain, k) } : c.envelopes;
+    const envelopes = rescaleEnvelopes(c.envelopes, k);
+    if (c.kind !== 'media') return { ...c, start, duration, transitionIn, transitionOut, envelopes };
     const max = media[c.mediaId]?.durationFrames ?? Infinity;
     const sourceIn = Math.max(0, Math.min(conv(c.sourceIn), max - duration));
     return { ...c, start, duration: Math.min(duration, max - sourceIn), sourceIn, transitionIn, transitionOut, envelopes };

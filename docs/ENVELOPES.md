@@ -1,8 +1,23 @@
 # Clip parameters, envelopes and control surfaces
 
-Status: audio volume (static and keyframed) and static picture transforms are
-implemented. Playback speed, keyframed transforms and control surfaces
-(FaderBuddy) are planned; this note records the design so they fit.
+Status: every clip attribute (volume, zoom X/Y, position X/Y, rotation,
+opacity) can be static or keyframed, edited in the Inspector or in a track's
+automation area. Playback speed and control surfaces (FaderBuddy) are planned;
+this note records the design so they fit.
+
+## Editing
+
+- **Automation area:** the curve button in a track header opens an area under
+  the track. "+ Attribute" picks which parameters to plot; each is its own
+  coloured line, scaled to its own range. Click a parameter's chip to edit its
+  line: drag the line (a constant value, or the whole curve once keyed),
+  double-click to add a keyframe, drag a point to move it, double-click a point
+  to remove it. "◆ at playhead" adds a keyframe for the clip under the playhead.
+  Which tracks are open and which curves they show are view settings: saved
+  with the project, but not undo steps.
+- **Inspector:** each parameter has a ◆ button that adds or removes a keyframe
+  at the playhead. Once a parameter has keyframes, its slider and number set the
+  value at the playhead (adding a keyframe there), like Resolve.
 
 ## Model
 
@@ -13,8 +28,14 @@ implemented. Playback speed, keyframed transforms and control surfaces
   stored.
 - **Keyframes** live on the clip as `clip.envelopes[paramId]`: sorted points
   `{ t, v }`, linear in between, flat outside.
-  - `t` is in **source frames**, so keyframes stay with the picture/sound when
-    the clip is moved, trimmed or split, and both halves of a split keep them.
+  - `t` is in **source frames** for media clips, so keyframes stay with the
+    picture/sound when the clip is moved, trimmed or split, and both halves of a
+    split keep them. For titles, `t` counts frames from the clip start.
+  - Each parameter says how keyframes combine with its static value
+    (`envelope` in the registry): volume keyframes are dB offsets on top of the
+    static volume; every other parameter's keyframes are its value.
+  - `paramAt(clip, id, t)` gives the value at any time; the renderer and audio
+    use it, so preview and export match.
   - For volume, the keyframe value is added to the static value (both in dB).
     Dragging the volume line moves the static value; points move the keyframes.
 - Audio applies volume on its own gain node (after the transition fades), so

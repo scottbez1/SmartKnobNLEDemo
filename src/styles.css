@@ -2004,3 +2004,224 @@ button:disabled {
     box-shadow: 0 -12px 30px rgb(0 0 0 / 0.45);
   }
 }
+
+/* ---------- automation (keyframe curves) ---------- */
+.tl-auto-row {
+  display: flex;
+  border-bottom: 1px solid var(--line-soft);
+  background: #0f1013;
+}
+.tl-auto-head {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  flex: none;
+  width: var(--head-w);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 5px 6px 5px 10px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  box-shadow: inset 3px 0 0 var(--line);
+}
+.auto-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+.auto-chip {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+.auto-chip > button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+.auto-chip > button:first-child {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 1px 4px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.auto-chip.on {
+  background: var(--panel-3);
+}
+.auto-chip.on > button:first-child {
+  color: var(--fg);
+  font-weight: 600;
+}
+.auto-x {
+  padding: 0 4px;
+  opacity: 0.6;
+}
+.auto-x:hover {
+  color: var(--danger);
+  opacity: 1;
+}
+.auto-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.auto-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.auto-tools .chip {
+  height: 20px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+.auto-add-wrap {
+  position: relative;
+}
+.auto-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 4px);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 130px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.5);
+}
+.auto-menu button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-align: left;
+  font-size: 12px;
+}
+.auto-menu button:hover {
+  background: var(--panel-3);
+}
+.tl-auto-lane {
+  position: relative;
+  flex: none;
+  isolation: isolate;
+  background:
+    linear-gradient(var(--line-soft), var(--line-soft)) 0 25% / 100% 1px no-repeat,
+    linear-gradient(var(--line-soft), var(--line-soft)) 0 50% / 100% 1px no-repeat,
+    linear-gradient(var(--line-soft), var(--line-soft)) 0 75% / 100% 1px no-repeat;
+}
+.auto-scale {
+  position: sticky;
+  /* Just right of the sticky track header. */
+  left: var(--head-w);
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 9.5px;
+  color: var(--faint);
+  pointer-events: none;
+}
+.auto-clip {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  border-inline: 1px dashed var(--line);
+  background: rgb(255 255 255 / 0.02);
+}
+.auto-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.auto-path {
+  fill: none;
+  stroke-width: 2;
+}
+.auto-path.dim {
+  stroke-width: 1.25;
+  opacity: 0.4;
+}
+.auto-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.auto-pt {
+  position: absolute;
+  z-index: 1;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  transform: rotate(45deg);
+  background: var(--c);
+  border: 1px solid #000;
+  cursor: move;
+  touch-action: none;
+}
+.auto-pt::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+@media (pointer: coarse) {
+  .auto-hit {
+    stroke-width: 26;
+  }
+  .auto-pt::after {
+    inset: -13px;
+  }
+}
+@media (max-width: 720px) {
+  /* Five buttons don't fit a phone's track header; removing tracks is rare. */
+  .flag.del {
+    display: none;
+  }
+  .tl-auto-head {
+    padding: 4px 4px 4px 6px;
+  }
+}
+
+.attr-row.keyed-row {
+  grid-template-columns: 74px minmax(0, 1fr) auto auto auto;
+}
+.kf-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1;
+}
+.kf-btn.has {
+  color: var(--muted);
+}
+.kf-btn.on {
+  color: var(--accent);
+}
+.kf-btn:hover:not(:disabled) {
+  color: var(--fg);
+}

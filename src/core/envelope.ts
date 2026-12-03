@@ -1,7 +1,7 @@
 // Keyframe envelopes. Points are in source frames, sorted, linear in between,
 // flat before the first and after the last point.
 
-import type { Clip, EnvelopePoint, MediaClip } from './types.ts';
+import type { Clip, ClipAttrs, ClipEnvelopes, EnvelopePoint, MediaClip } from './types.ts';
 
 export function evalEnvelope(points: EnvelopePoint[] | undefined, t: number, fallback = 0): number {
   if (!points || points.length === 0) return fallback;
@@ -67,11 +67,28 @@ export function rescalePoints(points: EnvelopePoint[] | undefined, k: number): E
   return out;
 }
 
-/** Set (or clear, with an empty list) a clip's gain envelope. */
-export function withGainEnvelope(c: Clip, points: EnvelopePoint[]): Clip {
-  const envelopes = { ...c.envelopes, gain: points.length ? points : undefined };
-  if (!envelopes.gain) delete envelopes.gain;
+/** Set (or clear, with an empty list) one parameter's keyframes on a clip. */
+export function withEnvelope(c: Clip, id: keyof ClipAttrs, points: EnvelopePoint[]): Clip {
+  const envelopes: ClipEnvelopes = { ...c.envelopes };
+  if (points.length) envelopes[id] = points;
+  else delete envelopes[id];
   return { ...c, envelopes: Object.keys(envelopes).length ? envelopes : undefined };
+}
+
+/** Set (or clear) a clip's volume keyframes. */
+export function withGainEnvelope(c: Clip, points: EnvelopePoint[]): Clip {
+  return withEnvelope(c, 'gain', points);
+}
+
+/** Rescale every keyframe curve on a clip for a frame-rate change. */
+export function rescaleEnvelopes(envs: ClipEnvelopes | undefined, k: number): ClipEnvelopes | undefined {
+  if (!envs) return undefined;
+  const out: ClipEnvelopes = {};
+  for (const [id, pts] of Object.entries(envs) as [keyof ClipAttrs, EnvelopePoint[]][]) {
+    const r = rescalePoints(pts, k);
+    if (r && r.length) out[id] = r;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function dbToGain(db: number): number {

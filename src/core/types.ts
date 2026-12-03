@@ -11,6 +11,10 @@ export interface Track {
   hidden: boolean;
   /** Snapping for this track (unset = on): its clips snap and act as snap targets. */
   snap?: boolean;
+  /** Show the track's automation area (keyframe curves) under it. */
+  expanded?: boolean;
+  /** Which parameters the automation area plots, in order. */
+  lanes?: (keyof ClipAttrs)[];
 }
 
 export type TransitionType = 'dissolve' | 'dipBlack' | 'dipWhite';
@@ -68,11 +72,12 @@ export interface EnvelopePoint {
   v: number;
 }
 
-/** Keyframed attributes. Only audio gain is keyframable for now. */
-export interface ClipEnvelopes {
-  /** dB, added to the static gain. */
-  gain?: EnvelopePoint[];
-}
+/**
+ * Keyframed attributes, one curve per parameter. Volume keyframes are added to
+ * the static volume (dB offsets); every other parameter's keyframes are its
+ * value. See core/params.ts.
+ */
+export type ClipEnvelopes = { [K in keyof ClipAttrs]?: EnvelopePoint[] };
 
 export interface MediaClip extends ClipBase {
   kind: 'media';

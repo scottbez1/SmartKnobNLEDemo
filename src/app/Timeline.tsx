@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -24,7 +25,8 @@ import {
 import { clipEnd, type Clip, type MediaClip, type Project, type Track } from '../core/types.ts';
 import { thumbAt, visuals, type MediaVisuals } from '../media/visuals.ts';
 import { addPoint, dbToGain, evalEnvelope, movePoint, removePoint, withGainEnvelope } from '../core/envelope.ts';
-import { withParam } from '../core/params.ts';
+import { withParam, type ParamId } from '../core/params.ts';
+import { AutomationRow } from './Automation.tsx';
 import { timecode } from './format.ts';
 import { Icon } from './icons.tsx';
 
@@ -57,6 +59,8 @@ interface Props {
   onPreview(p: Project | null): void;
   onCommitPreview(): void;
   onTrackChange(id: string, patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'snap'>>): void;
+  /** View-only track changes (automation area open, which curves): not undoable. */
+  onTrackView(id: string, patch: Partial<Pick<Track, 'expanded' | 'lanes'>>): void;
   onRemoveTrack(id: string): void;
   selectedTransition: TransitionRef | null;
   onSelectTransition(ref: TransitionRef | null): void;
@@ -72,6 +76,8 @@ interface Drag {
   y0: number;
   moved: boolean;
   pointerId: number;
+  /** Last track offset while over a track row (kept while over an automation area). */
+  trackDelta?: number;
 }
 
 interface Tap {
@@ -94,6 +100,8 @@ export function Timeline(props: Props) {
   const [headW, setHeadW] = useState(120);
   /** Clips whose full source length is shown as a ghost while trimming. */
   const [trimGhost, setTrimGhost] = useState<string[] | null>(null);
+  /** Which curve is being edited in each track's automation area. */
+  const [activeLane, setActiveLane] = useState<Record<string, ParamId>>({});
   // Re-render as thumbnails and waveforms arrive.
   useSyncExternalStore(visuals.subscribe, visuals.getVersion);
 
@@ -311,7 +319,16 @@ export function Timeline(props: Props) {
         } else if (points.includes(c.start + delta)) snapped = c.start + delta;
       }
       // Dragging up/down changes tracks for clips of the dragged clip's kind only.
-      const trackDelta = Math.round(dy / TRACK_H);
+      // Target track: the row under the pointer (rows vary in height when
+      // automation is open), counted among tracks of the dragged clip's kind.
+      const kind = clipTrackKind(base, c);
+      const sameKind = base.tracks.filter((t) => t.kind === kind);
+      const rowEl = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-track-id]');
+      const over = rowEl?.getAttribute('data-track-id');
+      const from = sameKind.findIndex((t) => t.id === c.trackId);
+      const to = sameKind.findIndex((t) => t.id === over);
+      if (to >= 0 && from >= 0) d.trackDelta = to - from;
+      const trackDelta = d.trackDelta ?? 0;
       props.onPreview(moveClips(base, ids, delta, trackDelta, clipTrackKind(base, c)));
     } else {
       const points = snapPoints(props.linked ? withLinked(base, [c.id]) : [c.id]);
@@ -415,11 +432,13 @@ export function Timeline(props: Props) {
         </div>
 
         {project.tracks.map((t) => (
-          <div className={`tl-row kind-${t.kind}`} key={t.id} style={{ height: TRACK_H }} data-track={t.name}>
+          <Fragment key={t.id}>
+          <div className={`tl-row kind-${t.kind}`} style={{ height: TRACK_H }} data-track={t.name} data-track-id={t.id}>
             <TrackHeader
               track={t}
               onChange={(patch) => props.onTrackChange(t.id, patch)}
               onRemove={() => props.onRemoveTrack(t.id)}
+              onExpand={() => props.onTrackView(t.id, { expanded: !t.expanded })}
             />
             <div className={t.hidden ? 'tl-lane hidden' : 'tl-lane'} style={{ width }} onClick={onLaneClick}>
               {trimGhost &&
@@ -479,6 +498,25 @@ export function Timeline(props: Props) {
                 )}
             </div>
           </div>
+          {t.expanded && (
+            <AutomationRow
+              track={t}
+              project={project}
+              base={base}
+              zoom={zoom}
+              width={width}
+              playhead={Math.round(playhead)}
+              active={activeLane[t.id]}
+              onActive={(id) => setActiveLane((m) => ({ ...m, [t.id]: id }))}
+              onLanes={(lanes) => props.onTrackView(t.id, { lanes })}
+              onEditClip={(next, commit) => {
+                props.onPreview({ ...base, clips: base.clips.map((x) => (x.id === next.id ? next : x)) });
+                if (commit) props.onCommitPreview();
+              }}
+              onSeek={props.onSeek}
+            />
+          )}
+          </Fragment>
         ))}
 
         {snapLine !== null && <div className="tl-snap" style={{ left: headW + snapLine * zoom }} />}
@@ -495,7 +533,9 @@ function TrackHeader({
   track,
   onChange,
   onRemove,
+  onExpand,
 }: {
+  onExpand(): void;
   track: Track;
   onChange(patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'snap'>>): void;
   onRemove(): void;
@@ -546,6 +586,15 @@ function TrackHeader({
           onClick={() => onChange({ snap: track.snap === false })}
         >
           <Icon name="magnet" size={12} />
+        </button>
+        <button
+          className={track.expanded ? 'flag on' : 'flag'}
+          title={track.expanded ? 'Hide keyframe curves' : 'Show keyframe curves for this track'}
+          aria-pressed={!!track.expanded}
+          onClick={onExpand}
+          data-testid="track-curves"
+        >
+          <Icon name="curve" size={12} />
         </button>
         <button className="flag del" title="Remove track" onClick={onRemove}>
           <Icon name="close" size={12} />

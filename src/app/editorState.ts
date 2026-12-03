@@ -17,7 +17,9 @@ export type EditorAction =
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'select'; ids: string[] }
-  | { type: 'load'; project: Project };
+  | { type: 'load'; project: Project }
+  /** A view change (e.g. expanding a track): applied everywhere in history, not undoable. */
+  | { type: 'view'; fn: (p: Project) => Project };
 
 export function initEditor(p: Project): EditorState {
   return { history: createHistory(p), preview: null, selection: [] };
@@ -54,5 +56,13 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
       return { ...s, selection: a.ids };
     case 'load':
       return initEditor(a.project);
+    case 'view': {
+      const h = s.history;
+      return {
+        ...s,
+        history: { past: h.past.map(a.fn), present: a.fn(h.present), future: h.future.map(a.fn) },
+        preview: s.preview && a.fn(s.preview),
+      };
+    }
   }
 }

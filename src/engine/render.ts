@@ -2,6 +2,7 @@
 
 import { trackFrameAt, videoTracksBottomUp, type Layer } from '../core/compose.ts';
 import type { ClipAttrs, Project, TextClip } from '../core/types.ts';
+import { paramAt, type ParamId } from '../core/params.ts';
 import type { Drawable, MediaSourceHandle } from '../media/sources.ts';
 
 export type MediaRegistry = Map<string, MediaSourceHandle>;
@@ -75,10 +76,13 @@ export async function renderFrame(
 }
 
 function drawLayer(ctx: Ctx2D, { layer, image }: Prepared, W: number, H: number): void {
-  const a = layer.clip.attrs;
+  // Attribute values at this frame (static values or keyframe curves).
+  const c = layer.clip;
+  const t = layer.sourceFrame;
+  const v = (id: ParamId) => paramAt(c, id, t);
   ctx.save();
-  ctx.globalAlpha = clamp01(layer.alpha * ((a?.opacity ?? 100) / 100));
-  applyTransform(ctx, a, W, H);
+  ctx.globalAlpha = clamp01(layer.alpha * (v('opacity') / 100));
+  applyTransform(ctx, { zoomX: v('zoomX'), zoomY: v('zoomY'), posX: v('posX'), posY: v('posY'), rotation: v('rotation') }, W, H);
   if (layer.clip.kind === 'text') drawTitle(ctx, layer.clip, W, H);
   else if (image) drawContain(ctx, image, W, H);
   ctx.restore();

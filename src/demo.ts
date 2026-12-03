@@ -7,7 +7,7 @@
 // track, sound effects, an ambience bed, and volume keyframes.
 
 import { addTrack, clipsForMedia, emptyProject, newId } from './core/timeline.ts';
-import type { Clip, MediaClip, MediaInfo, Project } from './core/types.ts';
+import type { Clip, MediaClip, MediaInfo, Project, Track } from './core/types.ts';
 
 export const DEMO_CREDIT = 'Big Buck Bunny © Blender Foundation · bigbuckbunny.org · CC BY 3.0';
 const SFX_CREDIT = 'Sound effects synthesized for this demo (CC0)';
@@ -96,6 +96,13 @@ export function demoProject(): Project {
     at += s(lenSec);
   });
   const end = at;
+  // A slow push-in on the opening shot (keyframes are in source frames).
+  const meadow = clips[0] as MediaClip;
+  const ms = meadow.sourceIn;
+  meadow.envelopes = {
+    zoomX: [{ t: ms, v: 100 }, { t: ms + meadow.duration, v: 112 }],
+    zoomY: [{ t: ms, v: 100 }, { t: ms + meadow.duration, v: 112 }],
+  };
   // Fade the last shot (picture and sound) to black.
   for (const c of clips.slice(-2)) c.transitionOut = dipBlack(36);
   // Duck the last shot's sound under the closing chime (keyframes in source frames).
@@ -117,6 +124,12 @@ export function demoProject(): Project {
     start: s(10.5), duration: s(2.25), sourceIn: s(4.5),
     transitionIn: dissolve(8), transitionOut: dissolve(8),
     attrs: { zoomX: 34, zoomY: 34, posX: 29, posY: -27 },
+    // Grows and slides in from the right, then holds.
+    envelopes: {
+      zoomX: [{ t: s(4.5), v: 14 }, { t: s(4.5) + 12, v: 34 }],
+      zoomY: [{ t: s(4.5), v: 14 }, { t: s(4.5) + 12, v: 34 }],
+      posX: [{ t: s(4.5), v: 48 }, { t: s(4.5) + 12, v: 29 }],
+    },
   });
 
   // --- V3: titles.
@@ -124,6 +137,8 @@ export function demoProject(): Project {
     {
       id: newId(), kind: 'text', text: 'Big Buck Bunny', trackId: v3.id, start: s(0.75), duration: s(3),
       transitionIn: dissolve(12), transitionOut: dissolve(12),
+      // Rises into place as it fades in (title keyframes count from the clip start).
+      envelopes: { posY: [{ t: 0, v: 6 }, { t: 18, v: 0 }] },
     },
     {
       id: newId(), kind: 'text', text: '© Blender Foundation · CC BY 3.0', trackId: v3.id,
@@ -157,5 +172,7 @@ export function demoProject(): Project {
     },
   });
 
-  return { ...p, media, clips };
+  // Open V2's curves so the keyframes are visible straight away.
+  const tracks = p.tracks.map((t) => (t.id === v2.id ? { ...t, expanded: true, lanes: ['zoomX', 'posX', 'opacity'] as Track['lanes'] } : t));
+  return { ...p, tracks, media, clips };
 }

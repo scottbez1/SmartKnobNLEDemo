@@ -778,6 +778,7 @@ export function App() {
           onPreview={(p) => dispatch({ type: 'preview', project: p })}
           onCommitPreview={() => dispatch({ type: 'commitPreview' })}
           onTrackChange={(id, patch) => apply((p) => updateTrack(p, id, patch))}
+          onTrackView={(id, patch) => dispatch({ type: 'view', fn: (p) => updateTrack(p, id, patch) })}
           onRemoveTrack={(id) => apply((p) => removeTrack(p, id))}
         />
       </div>

@@ -59,3 +59,27 @@ test('keyframes keep their time when the frame rate changes', () => {
   assert.deepEqual((q.clips[0] as MediaClip).envelopes!.gain!.map((x) => x.t), [24, 48]);
   assert.deepEqual(rescalePoints([{ t: 1, v: 1 }, { t: 2, v: 2 }], 0.1), [{ t: 0, v: 2 }]);
 });
+
+test('every attribute can be keyframed; volume keyframes are offsets, the rest are values', async () => {
+  const { paramAt, clipTimeAt, isKeyed } = await import('../../src/core/params.ts');
+  const { withEnvelope } = await import('../../src/core/envelope.ts');
+  let c: MediaClip = { id: 'a', kind: 'media', mediaId: 'm', trackId: 't', start: 100, duration: 50, sourceIn: 20, attrs: { gain: -6, zoomX: 80 } };
+  assert.equal(paramAt(c, 'zoomX', 30), 80); // static
+  c = withEnvelope(c, 'zoomX', [{ t: 20, v: 100 }, { t: 40, v: 200 }]) as MediaClip;
+  assert.ok(isKeyed(c, 'zoomX'));
+  assert.equal(paramAt(c, 'zoomX', clipTimeAt(c, 110)), 150); // keyframes replace the static 80
+  c = withEnvelope(c, 'gain', [{ t: 20, v: 0 }, { t: 40, v: -10 }]) as MediaClip;
+  assert.equal(paramAt(c, 'gain', 30), -11); // -6 static + -5 offset
+  c = withEnvelope(c, 'zoomX', []) as MediaClip;
+  assert.equal(c.envelopes?.zoomX, undefined);
+});
+
+test('title keyframes are in frames from the clip start, and survive a frame-rate change', async () => {
+  const { clipTimeAt } = await import('../../src/core/params.ts');
+  let p = emptyProject(30);
+  const v1 = p.tracks[0].id;
+  p = addClip(p, { id: 't', kind: 'text', text: 'Hi', trackId: v1, start: 60, duration: 90, envelopes: { opacity: [{ t: 0, v: 0 }, { t: 30, v: 100 }] } });
+  assert.equal(clipTimeAt(p.clips[0], 75), 15);
+  const q = changeFrameRate(p, 24);
+  assert.deepEqual(q.clips[0].envelopes!.opacity!.map((x) => x.t), [0, 24]);
+});

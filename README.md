@@ -12,7 +12,7 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Filmstrip thumbnails on video clips, waveforms on audio clips, stereo level meters
 - Docked Inspector: transitions, zoom, position, rotation and opacity for picture, volume and keyframes for sound, or the selected transition's type and length
 - Transitions library (Media pool → Transitions)
-- Volume keyframes, edited on the timeline (the yellow line on audio clips) or in the drawer (see `docs/ENVELOPES.md`)
+- Keyframes for every attribute: open a track's curves (curve button in the track header) to plot and edit any selection of attributes as separate lines, or use the ◆ buttons in the Inspector (see `docs/ENVELOPES.md`)
 - Per-track snapping, edge highlight when the playhead sits on a cut, and a SmartKnob panel
 - Cross dissolve and dip to black/white transitions
 - Real-time canvas preview with mixed audio

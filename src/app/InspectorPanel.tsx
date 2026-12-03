@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { addPoint, evalEnvelope, removePoint, withGainEnvelope } from '../core/envelope.ts';
-import { PARAMS, paramValue, withParam, type ParamDef } from '../core/params.ts';
+import { addPoint, evalEnvelope, removePoint, withEnvelope, withGainEnvelope } from '../core/envelope.ts';
+import { addKey } from './Automation.tsx';
+import { PARAMS, clampParam, clipTimeAt, clipTimeStart, paramAt, paramValue, withParam, type ParamDef } from '../core/params.ts';
 import {
   clipTrackKind,
   getTransition,
@@ -85,7 +86,14 @@ export function InspectorPanel(props: Props) {
     subtitle = `${timecode(clip.start, project.fps)} – ${timecode(clipEnd(clip), project.fps)} · ${shortDuration(clip.duration, project.fps)}`;
     const params = (c: Clip, group: string) =>
       PARAMS.filter((d) => d.group === group).map((d) => (
-        <ParamRow key={d.id} def={d} clip={c} onPreview={props.onPreviewClip} onCommit={props.onCommitClip} />
+        <ParamRow
+          key={d.id}
+          def={d}
+          clip={c}
+          playhead={props.playhead}
+          onPreview={props.onPreviewClip}
+          onCommit={props.onCommitClip}
+        />
       ));
     body = (
       <>
@@ -308,21 +316,40 @@ function TransitionEditor(props: {
 function ParamRow(props: {
   def: ParamDef;
   clip: Clip;
+  /** Timeline playhead: keyframes are added and edited here. */
+  playhead: number;
   onPreview(update: (c: Clip) => Clip, clipId: string): void;
   onCommit(update: (c: Clip) => Clip, clipId: string): void;
 }) {
-  const { def, clip } = props;
-  const value = paramValue(clip, def.id);
+  const { def, clip, playhead } = props;
+  const inClip = playhead >= clip.start && playhead < clipEnd(clip);
+  const t = clipTimeAt(clip, playhead);
+  const pts = clip.envelopes?.[def.id] ?? [];
+  const keyHere = inClip && pts.some((p) => p.t === t);
+  // With keyframes (except volume, whose keyframes ride on its level), the
+  // slider shows and sets the value at the playhead, adding a keyframe there.
+  const keyedValue = def.envelope === 'absolute' && pts.length > 0;
+  const value = keyedValue ? paramAt(clip, def.id, inClip ? t : clipTimeStart(clip)) : paramValue(clip, def.id);
   const [dragging, setDragging] = useState<number | null>(null);
   const shown = dragging ?? value;
-  const set = (v: number) => (c: Clip) => withParam(c, def.id, v);
+  const set = (v: number) => (c: Clip) =>
+    keyedValue ? withEnvelope(c, def.id, addPoint(c.envelopes?.[def.id], t, clampParam(def.id, v))) : withParam(c, def.id, v);
   const commit = (v: number) => {
     setDragging(null);
     props.onCommit(set(v), clip.id);
   };
+  const toggleKey = () =>
+    props.onCommit(
+      (c) =>
+        keyHere
+          ? withEnvelope(c, def.id, (c.envelopes?.[def.id] ?? []).filter((p) => p.t !== t))
+          : addKey(c, def, t),
+      clip.id,
+    );
   const id = `attr-${def.id}`;
+  const disabled = keyedValue && !inClip;
   return (
-    <div className="attr-row">
+    <div className="attr-row keyed-row">
       <label htmlFor={id}>{def.label}</label>
       <input
         id={id}
@@ -331,6 +358,7 @@ function ParamRow(props: {
         max={def.max}
         step={def.step}
         value={shown}
+        disabled={disabled}
         onChange={(e) => {
           const v = Number(e.target.value);
           setDragging(v);
@@ -348,16 +376,33 @@ function ParamRow(props: {
           min={def.min}
           max={def.max}
           step={def.step}
+          disabled={disabled}
           value={Math.round(shown * 10) / 10}
           onChange={(e) => e.target.value !== '' && commit(Number(e.target.value))}
         />
         <span className="attr-unit">{def.unit}</span>
       </span>
       <button
+        className={`kf-btn${keyHere ? ' on' : pts.length ? ' has' : ''}`}
+        title={
+          !inClip
+            ? 'Move the playhead over this clip to add a keyframe'
+            : keyHere
+              ? `Remove the ${def.label} keyframe at the playhead`
+              : `Add a ${def.label} keyframe at the playhead`
+        }
+        disabled={!inClip}
+        onClick={toggleKey}
+        aria-pressed={keyHere}
+        data-testid={`kf-${def.id}`}
+      >
+        ◆
+      </button>
+      <button
         className="flag"
-        title={`Reset to ${def.default}${def.unit}`}
-        disabled={value === def.default}
-        onClick={() => commit(def.default)}
+        title={pts.length ? `Reset to ${def.default}${def.unit} and clear keyframes` : `Reset to ${def.default}${def.unit}`}
+        disabled={value === def.default && pts.length === 0}
+        onClick={() => props.onCommit((c) => withEnvelope(withParam(c, def.id, def.default), def.id, []), clip.id)}
       >
         ↺
       </button>

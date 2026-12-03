@@ -27,6 +27,7 @@ const paths: Record<string, string> = {
   close: 'M6 6l12 12M18 6 6 18',
   sparkle: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
   folder: 'M3 6h6l2 2h10v11H3z',
+  curve: 'M3 18c3 0 4-12 8-12s4 8 7 8 3-4 3-4M3 21h18',
   sliders: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0M14 4v4M8 10v4M16 16v4',
   transition: 'M4 5l8 7-8 7zM20 5l-8 7 8 7z',
   rewind: 'M11 6 4 12l7 6zM20 6l-7 6 7 6z',
