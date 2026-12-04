@@ -95,6 +95,10 @@ export function App() {
   const [status, setStatus] = useState<string | null>(null);
   const timelineWrap = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState(false);
+  // The preview stays still while exporting (see Player.setHeld).
+  useEffect(() => {
+    player.setHeld(exporting);
+  }, [exporting, player]);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [saveState, setSaveState] = useState<'restoring' | 'saved' | 'saving' | 'off'>('restoring');
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -546,6 +550,8 @@ export function App() {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Editor shortcuts are off while a dialog (export, settings, projects) is open.
+      if (document.querySelector('dialog[open]')) return;
       const el = e.target as HTMLElement;
       const mod = e.metaKey || e.ctrlKey;
       const k = e.key.toLowerCase();

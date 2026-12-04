@@ -116,7 +116,20 @@ export class Player {
     return Math.round(this.state.frame);
   }
 
+  /**
+   * Hold the player still (during export): no playback, seeking or preview
+   * rendering, so a SmartKnob turn can't compete with the export's decoding.
+   */
+  setHeld(held: boolean): void {
+    if (held === this.held) return;
+    if (held) this.pause();
+    this.held = held;
+    if (!held) this.requestRender(true);
+  }
+  private held = false;
+
   seek(frame: number): void {
+    if (this.held) return;
     const end = totalFrames(this.project) - 1;
     const f = Math.max(0, Math.min(end, frame));
     if (this.state.playing && this.state.speed === 1) {
@@ -134,6 +147,7 @@ export class Player {
   }
 
   play(): void {
+    if (this.held) return;
     this.stopShuttle();
     this.ensureAudioCtx();
     let from = this.frame;
@@ -174,6 +188,7 @@ export class Player {
    * a fixed tick; reverse plays by stepping back and seeking. Audio is muted.
    */
   setShuttle(speed: number): void {
+    if (this.held) return;
     if (speed === 0) {
       if (this.state.playing) this.pause();
       return;
@@ -290,6 +305,7 @@ export class Player {
 
   /** Coalesce renders; `exact` asks for a frame-accurate decode. */
   requestRender(exact: boolean): void {
+    if (this.held) return;
     this.renderExactQueued ||= exact;
     if (this.rendering) {
       this.renderQueued = true;

@@ -97,12 +97,17 @@ export async function exportProject(
   }
   check();
 
+  // Pictures come from decoders of our own: the live preview shares the
+  // player's (one per clip), and anything it shows while we export (a knob
+  // turn, playback) would otherwise seek them back and forth under us.
+  const video: MediaRegistry = new Map([...media].map(([id, h]) => [id, h.fork()]));
+
   await output.start();
   try {
     let audioSent = 0; // samples
     for (let f = 0; f < frames; f++) {
       check();
-      await renderFrame(ctx, project, f, media, true);
+      await renderFrame(ctx, project, f, video, true);
       await videoSource.add(f / fps, 1 / fps);
       // Interleave audio roughly once per second of video.
       if (mixed && audioSource && ((f + 1) % fps === 0 || f === frames - 1)) {
@@ -119,6 +124,8 @@ export async function exportProject(
   } catch (e) {
     await output.cancel().catch(() => undefined);
     throw e;
+  } finally {
+    for (const h of video.values()) h.dispose();
   }
 
   const buf = (output.target as BufferTarget).buffer!;

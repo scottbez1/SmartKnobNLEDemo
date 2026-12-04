@@ -28,6 +28,11 @@ export interface MediaSourceHandle {
   getFrame(timeSec: number, exact: boolean, laneKey?: string): Promise<Drawable | null>;
   /** Whole decoded audio track, or null if none. */
   getAudio(ctx: BaseAudioContext): Promise<AudioBuffer | null>;
+  /**
+   * An independent handle on the same media, with its own decoders. Export
+   * uses one so the live preview can't seek its decoders or reuse its frames.
+   */
+  fork(): MediaSourceHandle;
   dispose(): void;
 }
 
@@ -244,6 +249,10 @@ export class FileMedia implements MediaSourceHandle {
     return this.audio;
   }
 
+  fork(): FileMedia {
+    return new FileMedia(this.info, this.file);
+  }
+
   dispose(): void {
     for (const l of this.lanes.values()) void l.iter?.return();
     this.lanes.clear();
@@ -274,6 +283,10 @@ export class SyntheticMedia implements MediaSourceHandle {
     this.pool = Array.from({ length: 3 }, () =>
       typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : makeCanvas(W, H),
     );
+  }
+
+  fork(): SyntheticMedia {
+    return new SyntheticMedia(this.info, this.preset, this.fps);
   }
 
   async getFrame(t: number): Promise<Drawable | null> {

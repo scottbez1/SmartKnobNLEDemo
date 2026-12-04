@@ -960,3 +960,18 @@ test('Ctrl+Z undoes inspector edits while a slider or number box has focus; typi
   await page.keyboard.press('Control+z');
   await expect(size).toHaveValue('8.5');
 });
+
+test('the player holds still while the export dialog is open', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every viewport');
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await page.getByTestId('export-open').click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('l'); // play
+  await page.waitForTimeout(300);
+  await expect(timecode(page)).toHaveText('00:00:00:00');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('ArrowRight');
+  await expect(timecode(page)).toHaveText('00:00:00:01');
+});
