@@ -102,6 +102,35 @@ export function clipsForMedia(
   return track ? [{ ...base, id: newId(), trackId: track }] : [];
 }
 
+/** Where new media goes by default: the bottom video track (V1), the first audio track. */
+export function defaultTrackFor(p: Project, kind: TrackKind): string | undefined {
+  const list = p.tracks.filter((t) => t.kind === kind);
+  return kind === 'video' ? list[list.length - 1]?.id : list[0]?.id;
+}
+
+/**
+ * Place media at `start` as new clips (picture and sound linked).
+ * `prefer` names tracks to use for each kind (such as the track it was dropped
+ * on); otherwise the default tracks are used, added if the project has none.
+ */
+export function placeMedia(
+  p: Project,
+  m: { id: string; hasVideo: boolean; hasAudio: boolean; durationFrames: number },
+  start: number,
+  prefer: Partial<Record<TrackKind, string | undefined>> = {},
+): { project: Project; ids: string[] } {
+  let proj = p;
+  const pick = (kind: TrackKind) => {
+    const want = prefer[kind];
+    return want && getTrack(proj, want)?.kind === kind ? want : defaultTrackFor(proj, kind);
+  };
+  if (m.hasVideo && !pick('video')) proj = addTrack(proj, 'video');
+  if (m.hasAudio && !pick('audio')) proj = addTrack(proj, 'audio');
+  const clips = clipsForMedia(m, Math.max(0, Math.round(start)), pick('video'), pick('audio'));
+  for (const c of clips) proj = addClip(proj, c);
+  return { project: proj, ids: clips.map((c) => c.id) };
+}
+
 // ---------------------------------------------------------------------------
 // Tracks
 
@@ -185,6 +214,19 @@ export function deleteClips(p: Project, ids: Iterable<string>): Project {
   const set = new Set(ids);
   if (set.size === 0) return p;
   return { ...p, clips: p.clips.filter((c) => !set.has(c.id)) };
+}
+
+/** Clips that play `mediaId`. */
+export function clipsUsingMedia(p: Project, mediaId: string): MediaClip[] {
+  return p.clips.filter((c): c is MediaClip => c.kind === 'media' && c.mediaId === mediaId);
+}
+
+/** Take media out of the project, along with every clip that plays it. */
+export function removeMedia(p: Project, mediaId: string): Project {
+  if (!p.media[mediaId]) return p;
+  const media = { ...p.media };
+  delete media[mediaId];
+  return { ...p, media, clips: p.clips.filter((c) => !(c.kind === 'media' && c.mediaId === mediaId)) };
 }
 
 /**

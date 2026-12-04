@@ -10,6 +10,7 @@ import {
   AudioBufferSink,
   BlobSource,
   CanvasSink,
+  EncodedPacketSink,
   Input,
   type InputVideoTrack,
   type WrappedCanvas,
@@ -33,19 +34,33 @@ export interface MediaSourceHandle {
 // ---------------------------------------------------------------------------
 // File media
 
+const CODEC_NAMES: Record<string, string> = {
+  avc: 'H.264',
+  hevc: 'HEVC (H.265)',
+  vp8: 'VP8',
+  vp9: 'VP9',
+  av1: 'AV1',
+  prores: 'ProRes',
+};
+
 export async function probeFile(file: Blob, id: string, name: string, fps: number): Promise<MediaInfo> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const video = await input.getPrimaryVideoTrack();
     const audio = await input.getPrimaryAudioTrack();
     const duration = await input.computeDuration();
+    // Don't quietly import a video file as audio only: say why its picture can't be used.
+    if (video && !(await video.canDecode())) {
+      const codec = video.codec ? (CODEC_NAMES[video.codec] ?? video.codec.toUpperCase()) : 'its';
+      throw new Error(`this browser can't decode ${codec} video. Convert it to H.264 (MP4) and import it again.`);
+    }
     return {
       id,
       name,
       mimeType: file.type || (await input.getMimeType()),
       durationFrames: Math.max(1, Math.floor(duration * fps)),
       durationSec: duration,
-      hasVideo: !!video && (await video.canDecode()),
+      hasVideo: !!video,
       hasAudio: !!audio && (await audio.canDecode()),
       width: video?.squarePixelWidth,
       height: video?.squarePixelHeight,
@@ -64,17 +79,27 @@ interface Lane {
   next: WrappedCanvas | null;
   busy: Promise<unknown>;
   lastUsed: number;
+  /** Frames decoded so far; the stall check watches this. */
+  decoded: number;
 }
 
 const MAX_LANES = 4;
-/** A frame that takes longer than this to decode is given up on. */
-const FRAME_TIMEOUT_MS = 2500;
+/**
+ * A decoder that produces no frame for this long is treated as stalled.
+ * A slow request that keeps decoding is not: reaching a frame far from a
+ * keyframe can mean decoding thousands of frames (screen recordings often
+ * have a single keyframe at the start).
+ */
+const STALL_TIMEOUT_MS = 2500;
+/** Jumping further ahead than this looks for a keyframe to start from. */
+const SEEK_AHEAD_SEC = 2;
 
 export class FileMedia implements MediaSourceHandle {
   info: MediaInfo;
   private input: Input;
   private videoTrack: Promise<InputVideoTrack | null>;
   private lanes = new Map<string, Lane>();
+  private packets: Promise<EncodedPacketSink | null> | null = null;
   private audio: Promise<AudioBuffer | null> | null = null;
   private file: Blob;
 
@@ -99,6 +124,7 @@ export class FileMedia implements MediaSourceHandle {
           next: null,
           busy: Promise.resolve(),
           lastUsed: 0,
+          decoded: 0,
         };
         this.lanes.set(key, lane);
         this.evictLanes();
@@ -127,25 +153,38 @@ export class FileMedia implements MediaSourceHandle {
     if (!lane) return null;
     const run = lane.busy.then(() => this.step(lane, t));
     lane.busy = run.catch(() => undefined);
-    // Safety net: if a decode never finishes, drop this decoder (the next
+    // Safety net: if the decoder stops making progress, drop it (the next
     // request starts a fresh one) instead of freezing the preview.
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setInterval> | undefined;
     const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => {
+      let seen = -1;
+      timer = setInterval(() => {
+        if (lane.decoded !== seen) {
+          seen = lane.decoded;
+          return;
+        }
         if (this.lanes.get(laneKey) === lane) {
           this.lanes.delete(laneKey);
           void lane.iter?.return(undefined).catch(() => undefined);
         }
         console.warn(`Video decode stalled for ${this.info.name}; restarting its decoder`);
         resolve(null);
-      }, FRAME_TIMEOUT_MS);
+      }, STALL_TIMEOUT_MS);
     });
-    return Promise.race([run, timeout]).finally(() => clearTimeout(timer));
+    return Promise.race([run, timeout]).finally(() => clearInterval(timer));
   }
 
   private async step(lane: Lane, t: number): Promise<Drawable | null> {
     const cur = lane.current;
-    const restart = !lane.iter || !cur || t < cur.timestamp || t - cur.timestamp > 2;
+    let restart = !lane.iter || !cur || t < cur.timestamp;
+    if (!restart && t - cur!.timestamp > SEEK_AHEAD_SEC) {
+      // Far ahead: start over only if a keyframe past the current frame lets
+      // us skip decoding. Otherwise (long-GOP files, or gaps in variable
+      // frame rate footage) decoding onward from here is the quickest way.
+      this.packets ??= this.videoTrack.then((tr) => (tr ? new EncodedPacketSink(tr) : null));
+      const key = await (await this.packets)?.getKeyPacket(t, { metadataOnly: true });
+      restart = !!key && key.timestamp > cur!.timestamp + 1e-6;
+    }
     if (restart) {
       // Let the old decoder finish closing first; starting a new one while it
       // still holds the sink's canvases can stall.
@@ -155,11 +194,13 @@ export class FileMedia implements MediaSourceHandle {
       lane.iter = lane.sink.canvases(t);
       lane.next = null;
       const first = await lane.iter.next();
+      lane.decoded++;
       lane.current = first.done ? null : first.value;
     }
     while (lane.current) {
       if (!lane.next) {
         const n = await lane.iter!.next();
+        lane.decoded++;
         if (n.done) break;
         lane.next = n.value;
       }

@@ -3,13 +3,16 @@ import {
   addClip,
   addTrack,
   changeFrameRate,
-  clipsForMedia,
   copyClips,
   deleteClips,
   editPoints,
   emptyProject,
   newId,
   pasteClips,
+  clipsUsingMedia,
+  clipTrackKind,
+  placeMedia,
+  removeMedia,
   removeTrack,
   setResolution,
   setEdgeTransition,
@@ -48,6 +51,7 @@ import {
   renameProject,
   requestPersistence,
   saveMediaBlob,
+  collectUnusedMedia,
   saveProject,
   setLastOpen,
   type Restored,
@@ -148,9 +152,9 @@ export function App() {
     if (added) player.requestRender(true);
   }, [project, player]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const flash = useCallback((msg: string) => {
+  const flash = useCallback((msg: string, ms = 3500) => {
     setStatus(msg);
-    window.setTimeout(() => setStatus((s) => (s === msg ? null : s)), 3500);
+    window.setTimeout(() => setStatus((s) => (s === msg ? null : s)), ms);
   }, []);
 
   // Fit the whole timeline on first load and when a new project loads.
@@ -184,6 +188,9 @@ export function App() {
       setProjectId(r.id);
       setProjectName(r.name);
       await setLastOpen(r.id);
+      // Free files removed from the bin in earlier sessions. Removal keeps
+      // them until now so it can be undone; undo history starts empty here.
+      void collectUnusedMedia(blobs.current.keys()).catch((e) => console.warn('Media cleanup failed', e));
     })().then(
       () => !cancelled && setSaveState('saved'),
       (e) => {
@@ -375,24 +382,19 @@ export function App() {
     if (r.ids.length) apply(() => r.project, r.ids);
   };
 
-  const defaultTrack = (p: Project, kind: 'video' | 'audio'): string | undefined => {
-    const sel = single && p.tracks.find((t) => t.id === single.trackId && t.kind === kind);
-    if (sel) return sel.id;
-    const list = p.tracks.filter((t) => t.kind === kind);
-    // Video goes on the bottom video track (V1), audio on the first audio track.
-    return kind === 'video' ? list[list.length - 1]?.id : list[0]?.id;
+  // The stored file stays until the next app start, so undo can bring it back.
+  const removeMediaItem = (m: MediaInfo) => {
+    const n = clipsUsingMedia(committed, m.id).length;
+    setTransSel(null);
+    apply((p) => removeMedia(p, m.id));
+    flash(`Removed ${m.name}${n ? ` and ${n} clip${n === 1 ? '' : 's'}` : ''}. Undo with Ctrl+Z.`);
   };
 
   const addMediaAtPlayhead = (m: MediaInfo) => {
-    apply((p) => {
-      let proj = p;
-      // Picture goes on a video track and sound on an audio track, linked.
-      if (m.hasVideo && !defaultTrack(proj, 'video')) proj = addTrack(proj, 'video');
-      if (m.hasAudio && !defaultTrack(proj, 'audio')) proj = addTrack(proj, 'audio');
-      const clips = clipsForMedia(m, Math.round(playhead), defaultTrack(proj, 'video'), defaultTrack(proj, 'audio'));
-      for (const c of clips) proj = addClip(proj, c);
-      return proj;
-    });
+    // Picture goes on a video track and sound on an audio track, linked;
+    // the selected clip's track wins over the default one.
+    const prefer = single ? { [clipTrackKind(committed, single)]: single.trackId } : {};
+    apply((p) => placeMedia(p, m, playhead, prefer).project);
     setBinOpen(false);
   };
 
@@ -412,9 +414,11 @@ export function App() {
     );
   };
 
-  const onImport = async (files: File[]) => {
+  /** Import files into the bin; resolves with the ones that worked. */
+  const importFiles = async (files: File[], showBin = true): Promise<MediaInfo[]> => {
+    const done: MediaInfo[] = [];
     setImporting((n) => n + files.length);
-    setBinOpen(true);
+    if (showBin) setBinOpen(true);
     for (const file of files) {
       const id = newId();
       try {
@@ -430,13 +434,69 @@ export function App() {
           flash(`${file.name} won't be kept after reload (browser storage is full or unavailable)`);
         });
         apply((p) => ({ ...p, media: { ...p.media, [id]: info } }));
+        done.push(info);
       } catch (e) {
-        flash(`Couldn't import ${file.name}: ${(e as Error).message}`);
+        flash(`Couldn't import ${file.name}: ${(e as Error).message}`, 8000);
       } finally {
         setImporting((n) => n - 1);
       }
     }
+    return done;
   };
+  const onImport = (files: File[]) => void importFiles(files);
+
+  /** Files dropped on the timeline: import them, then place them one after another from `frame`. */
+  const importFilesAt = async (files: File[], frame: number, trackId: string | undefined) => {
+    const infos = await importFiles(files, false);
+    if (!infos.length) return;
+    apply((p) => {
+      const kind = trackId ? p.tracks.find((t) => t.id === trackId)?.kind : undefined;
+      let proj = p;
+      let start = frame;
+      for (const m of infos) {
+        proj = placeMedia(proj, m, start, kind ? { [kind]: trackId } : {}).project;
+        start += m.durationFrames;
+      }
+      return proj;
+    });
+  };
+
+  // A bin item being dragged (to the timeline).
+  const [dragMedia, setDragMedia] = useState<MediaInfo | null>(null);
+
+  // Files dragged from the desktop: dropping anywhere but the timeline (which
+  // places them where they land) imports them into the bin.
+  const [fileDrag, setFileDrag] = useState(false);
+  const importRef = useRef(onImport);
+  importRef.current = onImport;
+  useEffect(() => {
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
+    const inTimeline = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('[data-testid="timeline"]');
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); // else the browser opens the file
+      setFileDrag(!inTimeline(e));
+    };
+    const leave = (e: DragEvent) => {
+      if (!e.relatedTarget) setFileDrag(false);
+    };
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      setFileDrag(false);
+      if (e.defaultPrevented) return; // the timeline took it
+      e.preventDefault();
+      const files = [...(e.dataTransfer?.files ?? [])];
+      if (files.length) importRef.current(files);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', leave);
+    window.addEventListener('drop', drop);
+    return () => {
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', leave);
+      window.removeEventListener('drop', drop);
+    };
+  }, []);
 
   // -- SmartKnob ------------------------------------------------------------
 
@@ -534,6 +594,11 @@ export function App() {
   const canUndo = editor.history.past.length > 0;
   const canRedo = editor.history.future.length > 0;
   const mediaList = Object.values(committed.media);
+  const clipCounts = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const c of committed.clips) if (c.kind === 'media') n.set(c.mediaId, (n.get(c.mediaId) ?? 0) + 1);
+    return n;
+  }, [committed.clips]);
 
   return (
     <div className={binOpen ? 'app bin-open' : 'app'}>
@@ -585,6 +650,9 @@ export function App() {
           importing={importing + loadingMedia}
           onImport={onImport}
           onAdd={addMediaAtPlayhead}
+          onRemove={removeMediaItem}
+          onDragMedia={setDragMedia}
+          clipCounts={clipCounts}
           onAddTransition={(type) => {
             addTransitionAtPlayhead(type);
             setBinOpen(false);
@@ -780,6 +848,8 @@ export function App() {
           onTrackChange={(id, patch) => apply((p) => updateTrack(p, id, patch))}
           onTrackView={(id, patch) => dispatch({ type: 'view', fn: (p) => updateTrack(p, id, patch) })}
           onRemoveTrack={(id) => apply((p) => removeTrack(p, id))}
+          dragMedia={dragMedia}
+          onDropFiles={(files, frame, trackId) => void importFilesAt(files, frame, trackId)}
         />
       </div>
 
@@ -824,6 +894,11 @@ export function App() {
 
       <EnvironmentBanner />
 
+      {fileDrag && (
+        <div className="file-drop" data-testid="file-drop">
+          Drop to import into the media bin, or onto the timeline to place it
+        </div>
+      )}
       {status && (
         <div className="toast" role="status">
           {status}

@@ -12,6 +12,12 @@ interface Props {
   importing: number;
   onImport(files: File[]): void;
   onAdd(m: MediaInfo): void;
+  /** Remove media from the project, with every clip that plays it. */
+  onRemove(m: MediaInfo): void;
+  /** A card started (media) or stopped (null) being dragged. */
+  onDragMedia(m: MediaInfo | null): void;
+  /** How many timeline clips play each media item. */
+  clipCounts: Map<string, number>;
   /** Add a transition at the nearest cut (or the selected clip's nearest edge). */
   onAddTransition(type: TransitionType): void;
   canAddTransition: boolean;
@@ -23,9 +29,17 @@ const TRANSITION_HINTS: Record<TransitionType, string> = {
   dipWhite: 'Flash to white, then into the next shot.',
 };
 
-export function MediaBin({ media, fps, importing, onImport, onAdd, onAddTransition, canAddTransition }: Props) {
+export function MediaBin(props: Props) {
+  const { media, fps, importing, onImport, onAdd, onRemove, onDragMedia, clipCounts, onAddTransition, canAddTransition } =
+    props;
   const inputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<'media' | 'transitions'>('media');
+  // Media whose removal (with its clips) is waiting for a yes.
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const requestRemove = (m: MediaInfo) => {
+    if (clipCounts.get(m.id)) setConfirming(m.id);
+    else onRemove(m);
+  };
   useSyncExternalStore(visuals.subscribe, visuals.getVersion);
   const credits = [
     ...new Set(media.flatMap((m) => (m.source.type === 'url' && m.source.credit ? [m.source.credit] : []))),
@@ -104,9 +118,28 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onAddTransiti
       <ul className="bin-grid">
         {media.map((m) => {
           const poster = visuals.get(m.id)?.thumbs[0]?.url;
+          const uses = clipCounts.get(m.id) ?? 0;
           return (
-            <li key={m.id}>
-              <button className="bin-card" onClick={() => onAdd(m)} title={`Add ${m.name} at the playhead`}>
+            <li key={m.id} className="bin-item">
+              <button
+                className="bin-card"
+                onClick={() => onAdd(m)}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'copy';
+                  e.dataTransfer.setData('text/plain', m.name);
+                  onDragMedia(m);
+                }}
+                onDragEnd={() => onDragMedia(null)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+                  // Keep the timeline's Delete shortcut from also firing.
+                  e.preventDefault();
+                  e.stopPropagation();
+                  requestRemove(m);
+                }}
+                title={`Add ${m.name} at the playhead, or drag it onto the timeline`}
+              >
                 <span className={`bin-thumb ${m.hasVideo ? 'video' : 'audio'}`}>
                   {poster ? (
                     <img src={poster} alt="" draggable={false} />
@@ -120,6 +153,38 @@ export function MediaBin({ media, fps, importing, onImport, onAdd, onAddTransiti
                 </span>
                 <span className="bin-name">{m.name}</span>
               </button>
+              <button
+                className="bin-remove"
+                onClick={() => requestRemove(m)}
+                title={`Remove ${m.name} from the project`}
+                aria-label={`Remove ${m.name}`}
+                data-testid="bin-remove"
+              >
+                <Icon name="close" size={12} />
+              </button>
+              {confirming === m.id && (
+                <div className="bin-confirm" role="group" aria-label={`Remove ${m.name}?`}>
+                  <span>
+                    Also removes {uses} clip{uses === 1 ? '' : 's'}
+                  </span>
+                  <div>
+                    <button
+                      className="chip danger"
+                      autoFocus
+                      onClick={() => {
+                        setConfirming(null);
+                        onRemove(m);
+                      }}
+                      data-testid="bin-remove-confirm"
+                    >
+                      Remove
+                    </button>
+                    <button className="chip" onClick={() => setConfirming(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
             </li>
           );
         })}

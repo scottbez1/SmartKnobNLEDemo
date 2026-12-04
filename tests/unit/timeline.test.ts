@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   addClip,
   addTrack,
+  clipsUsingMedia,
   copyClips,
   deleteClips,
   editPoints,
@@ -11,6 +12,8 @@ import {
   moveClipTo,
   moveClips,
   pasteClips,
+  placeMedia,
+  removeMedia,
   removeTrack,
   snapFrame,
   splitAt,
@@ -241,4 +244,43 @@ test('randomId works without crypto.randomUUID (plain http pages)', async () => 
   } finally {
     Object.defineProperty(globalThis, 'crypto', desc);
   }
+});
+
+test('removeMedia drops the media and only the clips that play it; undo brings both back', () => {
+  let { p, v1, a1 } = setup();
+  p = addClip(p, media('a', v1, 0, 100));
+  p = addClip(p, { ...media('b', a1, 0, 50), mediaId: 'aud' });
+  p = addClip(p, { id: 't', kind: 'text', text: 'Hi', trackId: v1, start: 100, duration: 20 });
+  assert.deepEqual(clipsUsingMedia(p, 'vid').map((c) => c.id), ['a']);
+  let h = createHistory(p);
+  h = commit(h, removeMedia(h.present, 'vid'));
+  assert.deepEqual(Object.keys(h.present.media), ['aud']);
+  assert.deepEqual(h.present.clips.map((c) => c.id).sort(), ['b', 't']);
+  assert.equal(removeMedia(h.present, 'missing'), h.present);
+  h = undo(h);
+  assert.deepEqual(Object.keys(h.present.media).sort(), ['aud', 'vid']);
+  assert.equal(h.present.clips.length, 3);
+});
+
+test('placeMedia puts picture and sound on the preferred tracks, or the defaults', () => {
+  let { p, v1, a1 } = setup();
+  p = addTrack(p, 'video'); // V2 goes on top
+  const v2 = p.tracks[0].id;
+  const vid = p.media.vid;
+  // Default: V1 and A1, linked, overwriting what's there.
+  let r = placeMedia(p, vid, 10);
+  assert.deepEqual(r.project.clips.map((c) => [c.trackId, c.start]), [[v1, 10], [a1, 10]]);
+  assert.equal(r.project.clips[0].linkId, r.project.clips[1].linkId);
+  assert.deepEqual(r.ids, r.project.clips.map((c) => c.id));
+  // Dropped on V2: picture there, sound still on A1.
+  r = placeMedia(p, vid, 0, { video: v2 });
+  assert.deepEqual(r.project.clips.map((c) => c.trackId), [v2, a1]);
+  // A track of the wrong kind (or a gone one) is ignored.
+  r = placeMedia(p, p.media.aud, 5.6, { audio: v2, video: 'gone' });
+  assert.deepEqual(r.project.clips.map((c) => [c.trackId, c.start]), [[a1, 6]]);
+  // No tracks of a kind yet: one is added.
+  const bare = { ...p, tracks: p.tracks.filter((t) => t.kind === 'video') };
+  r = placeMedia(bare, p.media.aud, 0);
+  assert.equal(r.project.tracks.filter((t) => t.kind === 'audio').length, 1);
+  assert.equal(r.project.clips.length, 1);
 });

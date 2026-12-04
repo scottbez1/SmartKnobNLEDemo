@@ -214,10 +214,13 @@ export async function setLastOpen(id: string): Promise<void> {
   await tx(META, 'readwrite', (s) => s.put(id, LAST_OPEN));
 }
 
-/** Remove stored files that no project refers to any more. */
-export async function collectUnusedMedia(): Promise<void> {
+/**
+ * Remove stored files that no project refers to any more.
+ * `keep` protects files the open editor still holds (a new import not yet saved).
+ */
+export async function collectUnusedMedia(keep: Iterable<string> = []): Promise<void> {
   const all = ((await tx(PROJECTS, 'readonly', (s) => s.getAll())) as unknown[]).filter(isRecord);
-  const used = new Set(all.flatMap((r) => Object.keys(r.project.media)));
+  const used = new Set([...keep, ...all.flatMap((r) => Object.keys(r.project.media))]);
   const keys = (await tx(MEDIA, 'readonly', (s) => s.getAllKeys())) as string[];
   for (const key of keys) if (!used.has(key)) await tx(MEDIA, 'readwrite', (s) => s.delete(key));
 }

@@ -725,3 +725,138 @@ test('crop attributes cut the picture from each edge, and can be curves', async 
   await auto.getByTestId('lane-add').click();
   await expect(auto.getByTestId('lane-add-cropLeft')).toBeVisible();
 });
+
+test('removing media from the bin takes its clips too, after a confirm, and undo restores it', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'same on every viewport');
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  const bin = page.getByRole('region', { name: 'Media pool' });
+  const items = bin.locator('.bin-item');
+  const before = await items.count();
+
+  // Media used by clips asks first.
+  const media = Object.values(DEMO.media);
+  const used = media.find((m) => DEMO.clips.some((c) => c.kind === 'media' && c.mediaId === m.id))!;
+  const uses = DEMO.clips.filter((c) => c.kind === 'media' && c.mediaId === used.id).length;
+  const card = items.filter({ hasText: used.name });
+  await card.hover();
+  await card.getByTestId('bin-remove').click();
+  await expect(card.getByText(`Also removes ${uses} clip`)).toBeVisible();
+  await card.getByRole('button', { name: 'Cancel' }).click();
+  await expect(items).toHaveCount(before);
+  await card.hover();
+  await card.getByTestId('bin-remove').click();
+  await card.getByTestId('bin-remove-confirm').click();
+  await expect(items).toHaveCount(before - 1);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS - uses);
+
+  await page.getByTitle('Undo (Ctrl+Z)').click();
+  await expect(items).toHaveCount(before);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+
+  // Delete on a focused card asks too.
+  await items.filter({ hasText: 'Meadow.mp4' }).locator('.bin-card').focus();
+  await page.keyboard.press('Delete');
+  await expect(items.filter({ hasText: 'Meadow.mp4' }).getByTestId('bin-remove-confirm')).toBeVisible();
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await items.filter({ hasText: 'Meadow.mp4' }).getByRole('button', { name: 'Cancel' }).click();
+
+  // Media no clip uses goes straight away.
+  const whoosh = clips(page).filter({ hasText: 'Whoosh.wav' });
+  await whoosh.scrollIntoViewIfNeeded();
+  await whoosh.click();
+  await page.keyboard.press('Delete');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS - 1);
+  await items.filter({ hasText: 'Whoosh.wav' }).locator('.bin-card').focus();
+  await page.keyboard.press('Delete');
+  await expect(items).toHaveCount(before - 1);
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS - 1);
+});
+
+test.describe('drag and drop', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse drag and desktop file drops');
+
+  /** A point on `track` past the end of the timeline's content (nothing there to overwrite). */
+  const emptySpot = async (page: Page, track: string) => {
+    await page.locator(`[data-track="${track}"]`).scrollIntoViewIfNeeded();
+    const tl = page.getByTestId('timeline');
+    await tl.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+    const tb = (await tl.boundingBox())!;
+    const row = (await page.locator(`[data-track="${track}"]`).boundingBox())!;
+    return { x: tb.x + tb.width - 60, y: row.y + row.height / 2 };
+  };
+
+  /** Drop files (copies of a demo sound) at a point, as the browser does for a desktop drag. */
+  const dropFiles = (page: Page, at: { x: number; y: number }, names: string[]) =>
+    page.evaluate(
+      async ({ at, names }) => {
+        const blob = await (await fetch('/demo/sfx/pop.wav')).blob();
+        const dt = new DataTransfer();
+        for (const n of names) dt.items.add(new File([blob], n, { type: 'audio/wav' }));
+        const el = document.elementFromPoint(at.x, at.y)!;
+        for (const type of ['dragenter', 'dragover', 'drop'])
+          el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+      },
+      { at, names },
+    );
+
+  const onTrack = (page: Page, track: string) => page.locator(`[data-track="${track}"] [data-testid="clip"]`);
+
+  test('a bin item dragged onto a track lands there, with its sound linked on A1', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const v2 = await onTrack(page, 'V2').count();
+    const a1 = await onTrack(page, 'A1').count();
+    const at = await emptySpot(page, 'V2');
+    // A real mouse drag: the previewed clip ends up under the pointer, and
+    // the drop must still land.
+    await page.locator('.bin-card', { hasText: 'Meadow.mp4' }).hover();
+    await page.mouse.down();
+    await page.mouse.move(at.x - 30, at.y, { steps: 4 });
+    await page.mouse.move(at.x, at.y, { steps: 4 });
+    // The timeline previews the result before the drop.
+    await expect(onTrack(page, 'V2')).toHaveCount(v2 + 1);
+    await expect(page.locator('[data-track="V2"]')).toHaveClass(/drop-target/);
+    await page.mouse.up();
+    await expect(page.locator('[data-track="V2"]')).not.toHaveClass(/drop-target/);
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS + 2);
+    await expect(onTrack(page, 'V2')).toHaveCount(v2 + 1);
+    await expect(onTrack(page, 'A1')).toHaveCount(a1 + 1);
+    await page.getByTitle('Undo (Ctrl+Z)').click();
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  });
+
+  test('files dropped on the timeline are imported and placed one after another', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const a2 = await onTrack(page, 'A2').count();
+    await dropFiles(page, await emptySpot(page, 'A2'), ['one.wav', 'two.wav']);
+    await expect(onTrack(page, 'A2')).toHaveCount(a2 + 2);
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS + 2);
+    const [one, two] = await Promise.all(
+      ['one.wav', 'two.wav'].map((n) => onTrack(page, 'A2').filter({ hasText: n }).boundingBox()),
+    );
+    expect(Math.abs(two!.x - (one!.x + one!.width))).toBeLessThan(2);
+    await expect(page.locator('.bin-card', { hasText: 'two.wav' })).toBeVisible();
+  });
+
+  test('files dropped anywhere else go into the bin', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const viewer = (await page.getByTestId('preview').boundingBox())!;
+    const at = { x: viewer.x + viewer.width / 2, y: viewer.y + viewer.height / 2 };
+    // The overlay shows while dragging over the app.
+    await page.evaluate((at) => {
+      const dt = new DataTransfer();
+      dt.items.add(new File(['x'], 'x.wav'));
+      document.elementFromPoint(at.x, at.y)!.dispatchEvent(
+        new DragEvent('dragover', { dataTransfer: dt, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }),
+      );
+    }, at);
+    await expect(page.getByTestId('file-drop')).toBeVisible();
+    await dropFiles(page, at, ['binned.wav']);
+    await expect(page.getByTestId('file-drop')).toBeHidden();
+    await expect(page.locator('.bin-card', { hasText: 'binned.wav' })).toBeVisible();
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  });
+});

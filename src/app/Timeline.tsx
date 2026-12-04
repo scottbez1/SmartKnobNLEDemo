@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type DragEvent as RDragEvent,
   type PointerEvent as RPointerEvent,
 } from 'react';
 import { outTransitionWindow, previousAdjacent, transitionWindow } from '../core/compose.ts';
@@ -16,13 +17,14 @@ import {
   setEdgeTransition,
   type TransitionRef,
   moveClips,
+  placeMedia,
   snapFrame,
   totalFrames,
   trimClip,
   trimLinked,
   withLinked,
 } from '../core/timeline.ts';
-import { clipEnd, type Clip, type MediaClip, type Project, type Track } from '../core/types.ts';
+import { clipEnd, type Clip, type MediaClip, type MediaInfo, type Project, type Track } from '../core/types.ts';
 import { thumbAt, visuals, type MediaVisuals } from '../media/visuals.ts';
 import { addPoint, dbToGain, evalEnvelope, movePoint, removePoint, withGainEnvelope } from '../core/envelope.ts';
 import { withParam, type ParamId } from '../core/params.ts';
@@ -64,6 +66,16 @@ interface Props {
   onRemoveTrack(id: string): void;
   selectedTransition: TransitionRef | null;
   onSelectTransition(ref: TransitionRef | null): void;
+  /** A media bin item being dragged; dropping it on the timeline places it. */
+  dragMedia: MediaInfo | null;
+  /** Files dropped on the timeline, at a frame and (if over one) a track. */
+  onDropFiles(files: File[], frame: number, trackId: string | undefined): void;
+}
+
+/** Where a drag from outside the timeline would land. */
+interface DropSpot {
+  frame: number;
+  trackId: string | undefined;
 }
 
 type DragMode = 'move' | 'trimStart' | 'trimEnd';
@@ -247,6 +259,85 @@ export function Timeline(props: Props) {
   const bladeFrame = (clientX: number): number =>
     snapFrame(Math.round(frameFromClientX(clientX)), snapPoints(), SNAP_PX / zoom);
 
+  // -- dropping media and files ----------------------------------------------
+
+  const [drop, setDrop] = useState<DropSpot | null>(null);
+  // Read on drop, which can follow the last dragover before a re-render.
+  const dropRef = useRef<DropSpot | null>(null);
+  const dropKey = useRef('');
+
+  const clearDrop = (cancelPreview: boolean) => {
+    dropKey.current = '';
+    dropRef.current = null;
+    setDrop(null);
+    setSnapLine(null);
+    if (cancelPreview) props.onPreview(null);
+  };
+
+  // A bin drag that ends anywhere else (or is cancelled) leaves no preview behind.
+  const dragMedia = props.dragMedia;
+  useEffect(() => {
+    if (!dragMedia && dropKey.current) clearDrop(true);
+  }, [dragMedia]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const onDragOver = (e: RDragEvent<HTMLDivElement>) => {
+    const media = props.dragMedia;
+    if (!media && !e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const trackId = (e.target as HTMLElement).closest?.('[data-track-id]')?.getAttribute('data-track-id') ?? undefined;
+    let start = Math.round(frameFromClientX(e.clientX));
+    let snapped: number | null = null;
+    if (props.snapping && (!trackId || trackSnaps(trackId))) {
+      // Snap the start, or (for bin media, whose length is known) the end.
+      const points = snapPoints();
+      const threshold = SNAP_PX / zoom;
+      const len = media?.durationFrames;
+      const s0 = snapFrame(start, points, threshold);
+      const e0 = len ? snapFrame(start + len, points, threshold) : start;
+      const ds = s0 - start;
+      const de = len ? e0 - (start + len) : 0;
+      if (ds !== 0 && (de === 0 || Math.abs(ds) <= Math.abs(de))) snapped = start = s0;
+      else if (de !== 0 && start + de >= 0) {
+        start += de;
+        snapped = e0;
+      } else if (points.includes(start)) snapped = start;
+    }
+    const key = `${start}|${trackId}|${media?.id}`;
+    if (key === dropKey.current) return;
+    dropKey.current = key;
+    dropRef.current = { frame: start, trackId };
+    setDrop(dropRef.current);
+    setSnapLine(snapped);
+    if (media) {
+      const kind = trackId ? base.tracks.find((t) => t.id === trackId)?.kind : undefined;
+      props.onPreview(placeMedia(base, media, start, kind ? { [kind]: trackId } : {}).project);
+    }
+  };
+
+  const onDragLeave = (e: RDragEvent<HTMLDivElement>) => {
+    // dragleave also fires moving between children (Chrome often gives no
+    // relatedTarget), so check the pointer really left the timeline.
+    const r = e.currentTarget.getBoundingClientRect();
+    const inside = e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom;
+    if (!inside && dropKey.current) clearDrop(!!props.dragMedia);
+  };
+
+  const onDrop = (e: RDragEvent<HTMLDivElement>) => {
+    const drop = dropRef.current;
+    if (!drop) return;
+    e.preventDefault();
+    if (props.dragMedia) {
+      // The preview already shows the result.
+      props.onCommitPreview();
+      clearDrop(false);
+      return;
+    }
+    const files = [...e.dataTransfer.files];
+    clearDrop(false);
+    if (files.length) props.onDropFiles(files, drop.frame, drop.trackId);
+  };
+
   // -- ruler scrubbing -------------------------------------------------------
 
   const onRulerDown = (e: RPointerEvent<HTMLDivElement>) => {
@@ -403,7 +494,14 @@ export function Timeline(props: Props) {
   }, [zoom, contentFrames, project.fps]);
 
   return (
-    <div className={`timeline tool-${tool}`} ref={scrollRef} data-testid="timeline">
+    <div
+      className={`timeline tool-${tool}${drop ? ' dropping' : ''}`}
+      ref={scrollRef}
+      data-testid="timeline"
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <div
         className="tl-inner"
         style={{ width: width + headW }}
@@ -433,7 +531,12 @@ export function Timeline(props: Props) {
 
         {project.tracks.map((t) => (
           <Fragment key={t.id}>
-          <div className={`tl-row kind-${t.kind}`} style={{ height: TRACK_H }} data-track={t.name} data-track-id={t.id}>
+          <div
+            className={`tl-row kind-${t.kind}${drop?.trackId === t.id ? ' drop-target' : ''}`}
+            style={{ height: TRACK_H }}
+            data-track={t.name}
+            data-track-id={t.id}
+          >
             <TrackHeader
               track={t}
               onChange={(patch) => props.onTrackChange(t.id, patch)}
@@ -520,6 +623,9 @@ export function Timeline(props: Props) {
         ))}
 
         {snapLine !== null && <div className="tl-snap" style={{ left: headW + snapLine * zoom }} />}
+        {drop && !props.dragMedia && (
+          <div className="tl-drop" style={{ left: headW + drop.frame * zoom }} data-testid="drop-marker" />
+        )}
         {tool === 'blade' && bladeHover !== null && (
           <div className="tl-blade" style={{ left: headW + bladeHover * zoom }} />
         )}
