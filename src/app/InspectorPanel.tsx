@@ -15,6 +15,7 @@ import {
 import { clipEnd, type Clip, type MediaClip, type Project, type Transition, type TransitionType } from '../core/types.ts';
 import { shortDuration, timecode } from './format.ts';
 import { Icon } from './icons.tsx';
+import { TitleEditor } from './TitleEditor.tsx';
 import { transitionLabel, transitionName } from './Timeline.tsx';
 
 export const TRANSITION_TYPES: TransitionType[] = ['dissolve', 'dipBlack', 'dipWhite'];
@@ -32,7 +33,6 @@ interface Props {
   playhead: number;
   onPreviewClip(update: (c: Clip) => Clip, clipId: string): void;
   onCommitClip(update: (c: Clip) => Clip, clipId: string): void;
-  onText(text: string): void;
   /** Set or clear the transition at a clip edge (and linked clips). */
   onEdge(clipId: string, edge: Edge, type: TransitionType | null, duration: number): void;
   /** Live transition length while dragging its slider. */
@@ -98,18 +98,7 @@ export function InspectorPanel(props: Props) {
     body = (
       <>
         {clip.kind === 'text' && (
-          <Section title="Title">
-            <label className="field">
-              <span>Text</span>
-              <input
-                id="clip-text"
-                key={clip.id}
-                defaultValue={clip.text}
-                onBlur={(e) => e.target.value !== clip.text && props.onText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-              />
-            </label>
-          </Section>
+          <TitleEditor clip={clip} onPreview={props.onPreviewClip} onCommit={props.onCommitClip} />
         )}
         <Section title="Transitions">
           {(['in', 'out'] as const).map((edge) => (
@@ -292,8 +281,8 @@ function TransitionEditor(props: {
             setDrag(n);
             props.onPreview(value.type, n);
           }}
-          onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
-          onKeyUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
+          onPointerUp={() => drag !== null && commit(drag)}
+          onKeyUp={() => drag !== null && commit(drag)}
           data-testid="trans-duration"
         />
         <span className="attr-num">
@@ -303,7 +292,14 @@ function TransitionEditor(props: {
             min={2}
             max={max}
             value={d}
-            onChange={(e) => e.target.value !== '' && commit(Number(e.target.value))}
+            onChange={(e) => {
+              if (e.target.value === '') return;
+              const n = Math.max(2, Math.min(max, Number(e.target.value)));
+              setDrag(n);
+              props.onPreview(value.type, n);
+            }}
+            onBlur={() => drag !== null && commit(drag)}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
             data-testid="trans-frames"
           />
           <span className="attr-unit">fr</span>
@@ -365,8 +361,9 @@ function ParamRow(props: {
           setDragging(v);
           props.onPreview(set(v), clip.id);
         }}
-        onPointerUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
-        onKeyUp={(e) => commit(Number((e.target as HTMLInputElement).value))}
+        // Only when the slider moved (key-ups like releasing Ctrl+Z must not record a step).
+        onPointerUp={() => dragging !== null && commit(dragging)}
+        onKeyUp={() => dragging !== null && commit(dragging)}
         onBlur={() => dragging !== null && commit(dragging)}
         data-testid={`attr-${def.id}`}
       />
@@ -379,7 +376,14 @@ function ParamRow(props: {
           step={def.step}
           disabled={disabled}
           value={Math.round(shown * 10) / 10}
-          onChange={(e) => e.target.value !== '' && commit(Number(e.target.value))}
+          onChange={(e) => {
+            if (e.target.value === '') return;
+            const v = clampParam(def.id, Number(e.target.value));
+            setDragging(v);
+            props.onPreview(set(v), clip.id);
+          }}
+          onBlur={() => dragging !== null && commit(dragging)}
+          onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
         />
         <span className="attr-unit">{def.unit}</span>
       </span>

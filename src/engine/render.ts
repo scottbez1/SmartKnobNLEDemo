@@ -2,6 +2,7 @@
 
 import { trackFrameAt, videoTracksBottomUp, type Layer } from '../core/compose.ts';
 import type { ClipAttrs, Project, TextClip } from '../core/types.ts';
+import { drawTitle, loadTitleFonts } from './title.ts';
 import { paramAt, type ParamId } from '../core/params.ts';
 import type { Drawable, MediaSourceHandle } from '../media/sources.ts';
 
@@ -28,6 +29,8 @@ export async function renderFrame(
   const tracks = videoTracksBottomUp(project).map((t) => trackFrameAt(project, t, frame));
 
   // Fetch every image first so drawing happens in one synchronous pass.
+  const titles = tracks.flatMap((tf) => tf.layers.flatMap((l) => (l.clip.kind === 'text' ? [l.clip as TextClip] : [])));
+  const fonts = titles.length ? loadTitleFonts(titles) : undefined;
   const prepared: Prepared[][] = await Promise.all(
     tracks.map((tf) =>
       Promise.all(
@@ -41,6 +44,8 @@ export async function renderFrame(
       ),
     ),
   );
+
+  await fonts;
 
   const { width: W, height: H } = ctx.canvas;
   ctx.save();
@@ -139,20 +144,4 @@ function drawContain(ctx: Ctx2D, img: Drawable, W: number, H: number): void {
   const w = img.width * s;
   const h = img.height * s;
   ctx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-}
-
-function drawTitle(ctx: Ctx2D, clip: TextClip, W: number, H: number): void {
-  const lines = clip.text.split('\n');
-  const size = Math.round(H * 0.085);
-  ctx.font = `700 ${size}px "Inter Tight", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const lineH = size * 1.2;
-  const top = H * 0.78 - ((lines.length - 1) * lineH) / 2;
-  ctx.shadowColor = 'rgb(0 0 0 / 0.6)';
-  ctx.shadowBlur = size * 0.25;
-  ctx.shadowOffsetY = size * 0.05;
-  ctx.fillStyle = '#fff';
-  lines.forEach((line, i) => ctx.fillText(line, W / 2, top + i * lineH, W * 0.9));
-  ctx.shadowColor = 'transparent';
 }

@@ -547,10 +547,24 @@ export function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.closest('input, textarea, select')) return;
       const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      // Undo and redo work from sliders, checkboxes, color pickers and number
+      // boxes too (focus stays on a slider after dragging it). Only text
+      // fields keep the browser's own text undo.
+      if (mod && (k === 'z' || k === 'y') && !isTextField(el)) {
+        e.preventDefault();
+        // Commit a half-done edit (a typed number not yet entered) first, so
+        // undo takes back what was just being done. Fields commit on blur.
+        if (el !== document.body && el.matches('input, select')) {
+          el.blur();
+          el.focus();
+        }
+        dispatch({ type: k === 'y' || e.shiftKey ? 'redo' : 'undo' });
+        return;
+      }
+      if (el.closest('input, textarea, select')) return;
       if (mod) {
-        const k = e.key.toLowerCase();
         if (k === 'z') dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
         else if (k === 'y') dispatch({ type: 'redo' });
         else if (k === 'b') doSplitRef.current();
@@ -688,14 +702,13 @@ export function App() {
               })
             }
             onCommitClip={(update, clipId) =>
-              apply((p) => ({ ...p, clips: p.clips.map((c) => (c.id === clipId ? update(c) : c)) }))
-            }
-            onText={(text) =>
-              single &&
-              apply((p) => ({
-                ...p,
-                clips: p.clips.map((c) => (c.id === single.id && c.kind === 'text' ? { ...c, text } : c)),
-              }))
+              apply((p) => {
+                const c = p.clips.find((x) => x.id === clipId);
+                const next = c && update(c);
+                // No change, no undo step.
+                if (!c || next === c) return p;
+                return { ...p, clips: p.clips.map((x) => (x === c ? next! : x)) };
+              })
             }
             onEdge={setEdge}
             onPreviewEdge={previewEdge}
@@ -942,4 +955,12 @@ function KnobBadge({ knob }: { knob: ReturnType<typeof useSmartKnob> }) {
       </button>
     </span>
   );
+}
+
+const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'color', 'number', 'button', 'submit', 'reset', 'file']);
+
+/** Whether keyboard focus is somewhere you type text (which has its own undo). */
+function isTextField(el: HTMLElement): boolean {
+  if (el.isContentEditable || el instanceof HTMLTextAreaElement) return true;
+  return el instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(el.type);
 }

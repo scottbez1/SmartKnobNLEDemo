@@ -860,3 +860,103 @@ test.describe('drag and drop', () => {
     await expect(clips(page)).toHaveCount(DEMO_CLIPS);
   });
 });
+
+test('title style: text, position, background and presets, each one undo step', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop layout');
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  const target = 48; // the opening title is fully in
+  for (let i = 0; i < target; i++) await page.keyboard.press('ArrowRight');
+  const title = page.locator('[data-track="V3"] [data-testid="clip"]').first();
+  await title.click();
+  // Share of near-black pixels in a band across the middle of the frame (bright sky in the demo).
+  const darkMiddle = async () => {
+    await expect(page.getByTestId('preview')).toHaveAttribute('data-rendered-frame', String(target), { timeout: 10_000 });
+    return page.getByTestId('preview').evaluate((c: HTMLCanvasElement) => {
+      const x = Math.round(c.width * 0.4);
+      const d = c.getContext('2d')!.getImageData(x, Math.round(c.height * 0.48), Math.round(c.width * 0.2), Math.round(c.height * 0.04)).data;
+      let dark = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 60) dark++;
+      return dark / (d.length / 4);
+    });
+  };
+  await expect.poll(darkMiddle, { timeout: 10_000 }).toBeLessThan(0.05); // once the video has decoded
+
+  const text = page.locator('#clip-text');
+  await text.fill('Hello\nthere');
+  await text.blur();
+  await expect(title).toContainText('Hello');
+  await page.getByTestId('title-pos-middle-center').click();
+  await page.getByTestId('title-bg-box').click();
+  const opacity = page.getByTestId('title-backgroundOpacity');
+  await opacity.fill('100');
+  await opacity.blur();
+  // A solid black box now sits in the middle of the frame.
+  await expect.poll(darkMiddle).toBeGreaterThan(0.3);
+
+  // A preset replaces the whole look (Impact: no background).
+  await page.getByTestId('title-preset-impact').click();
+  await expect(page.getByTestId('title-preset-impact')).toHaveClass(/on/);
+  await expect(page.getByTestId('title-bg-none')).toHaveAttribute('aria-checked', 'true');
+
+  // Undo: preset, opacity, box, position, text.
+  const undo = page.getByTitle('Undo (Ctrl+Z)');
+  await undo.click();
+  await expect(page.getByTestId('title-bg-box')).toHaveAttribute('aria-checked', 'true');
+  for (let i = 0; i < 3; i++) await undo.click();
+  await expect.poll(darkMiddle).toBeLessThan(0.05);
+  await expect(page.getByTestId('title-preset-classic')).toHaveClass(/on/);
+  await expect(title).toContainText('Hello');
+  await undo.click();
+  await expect(title).toContainText('Big Buck Bunny');
+});
+
+test('Ctrl+Z undoes inspector edits while a slider or number box has focus; typing a number is one step', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop layout');
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  await page.locator('[data-track="V3"] [data-testid="clip"]').first().click();
+  const insp = page.getByTestId('inspector');
+
+  // Drag the opacity slider with the mouse: focus stays on it.
+  const slider = insp.getByTestId('attr-opacity');
+  await slider.scrollIntoViewIfNeeded();
+  const bb = (await slider.boundingBox())!;
+  await page.mouse.move(bb.x + bb.width * 0.9, bb.y + bb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bb.x + bb.width * 0.3, bb.y + bb.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(slider).toBeFocused();
+  expect(Number(await slider.inputValue())).toBeLessThan(60);
+  await page.keyboard.press('Control+z');
+  await expect(slider).toHaveValue('100');
+  await page.keyboard.press('Control+Shift+z');
+  expect(Number(await slider.inputValue())).toBeLessThan(60);
+  await page.keyboard.press('Control+z');
+
+  // Typing "50" previews as you type and is a single undo step.
+  const box = insp.getByLabel('Opacity (%)', { exact: true });
+  await box.fill('5');
+  await box.press('0');
+  await box.press('Enter');
+  await expect(slider).toHaveValue('50');
+  await box.focus();
+  await page.keyboard.press('Control+z');
+  await expect(slider).toHaveValue('100');
+
+  // Ctrl+Z before pressing Enter takes back the number being typed.
+  await box.fill('30');
+  await expect(slider).toHaveValue('30');
+  await page.keyboard.press('Control+z');
+  await expect(slider).toHaveValue('100');
+  await box.blur();
+  await expect(slider).toHaveValue('100');
+
+  // Title style sliders too.
+  const size = insp.getByTestId('title-size');
+  await size.focus();
+  await size.press('ArrowRight');
+  await expect(size).toHaveValue('9');
+  await page.keyboard.press('Control+z');
+  await expect(size).toHaveValue('8.5');
+});

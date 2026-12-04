@@ -102,6 +102,47 @@ export interface MediaClip extends ClipBase {
 export interface TextClip extends ClipBase {
   kind: 'text';
   text: string;
+  /** How the title looks; unset fields use the defaults (see core/titleStyle.ts). */
+  style?: Partial<TitleStyle>;
+}
+
+export type TitleFont = 'sans' | 'serif' | 'condensed' | 'display' | 'script' | 'mono';
+export type HAlign = 'left' | 'center' | 'right';
+export type VAlign = 'top' | 'middle' | 'bottom';
+
+/** A title's look. Sizes are relative so a title looks the same at any frame size. */
+export interface TitleStyle {
+  font: TitleFont;
+  /** Font size in percent of the frame height. */
+  size: number;
+  bold: boolean;
+  italic: boolean;
+  /** How lines line up with each other. */
+  align: HAlign;
+  /** Where the text block sits in the frame (inside the title-safe margin). */
+  anchorX: HAlign;
+  anchorY: VAlign;
+  /** Text color, #rrggbb. */
+  color: string;
+  /** Extra space between letters, in percent of the font size. */
+  tracking: number;
+  outline: boolean;
+  outlineColor: string;
+  /** Outline thickness in percent of the font size. */
+  outlineWidth: number;
+  shadow: boolean;
+  shadowColor: string;
+  /** Shadow opacity in percent. */
+  shadowOpacity: number;
+  /** Shadow softness, in percent of the font size. */
+  shadowBlur: number;
+  /** Shadow offset (down and right), in percent of the font size. */
+  shadowDistance: number;
+  /** A box behind the whole block, or a band behind each line (subtitle style). */
+  background: 'none' | 'box' | 'lines';
+  backgroundColor: string;
+  /** Background opacity in percent. */
+  backgroundOpacity: number;
 }
 
 export type Clip = MediaClip | TextClip;
