@@ -691,3 +691,37 @@ test.describe('keyframes and automation lanes', () => {
     await expect.poll(corner).toBeGreaterThan(60);
   });
 });
+
+test('crop attributes cut the picture from each edge, and can be curves', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'desktop layout');
+  await page.goto('/');
+  await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+  const target = Math.round(9.6 * 24); // on the Butterfly shot, before the cutaway
+  for (let i = 0; i < target; i++) await page.keyboard.press('ArrowRight');
+  const v = page.locator('[data-track="V1"] [data-testid="clip"]').nth(2);
+  await v.scrollIntoViewIfNeeded();
+  await v.click();
+  const px = async (x: number) => {
+    await expect(page.getByTestId('preview')).toHaveAttribute('data-rendered-frame', String(target), { timeout: 10_000 });
+    return page.getByTestId('preview').evaluate((c: HTMLCanvasElement, fx) => {
+      const d = c.getContext('2d')!.getImageData(Math.round(c.width * fx), Math.round(c.height / 2), 1, 1).data;
+      return d[0] + d[1] + d[2];
+    }, x);
+  };
+  const left0 = await px(0.25);
+  const right0 = await px(0.75);
+  expect(left0).toBeGreaterThan(60);
+  const insp = page.getByTestId('inspector');
+  await expect(insp).toContainText('Crop Left');
+  const input = insp.getByLabel('Crop Left (%)');
+  await input.fill('50');
+  await input.press('Tab');
+  await expect.poll(() => px(0.25)).toBeLessThan(10); // left half gone
+  expect(Math.abs((await px(0.75)) - right0)).toBeLessThan(20); // right half untouched
+  // Crop is also available as an automation curve on the track.
+  const v1 = page.locator('[data-track="V1"]');
+  await v1.getByTestId('track-curves').click();
+  const auto = page.locator('[data-auto="V1"]');
+  await auto.getByTestId('lane-add').click();
+  await expect(auto.getByTestId('lane-add-cropLeft')).toBeVisible();
+});

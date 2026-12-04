@@ -83,3 +83,19 @@ test('title keyframes are in frames from the clip start, and survive a frame-rat
   const q = changeFrameRate(p, 24);
   assert.deepEqual(q.clips[0].envelopes!.opacity!.map((x) => x.t), [0, 24]);
 });
+
+test('crop attributes: picture-only, 0–100%, keyframable', async () => {
+  const { PARAM_BY_ID, paramsFor, paramAt } = await import('../../src/core/params.ts');
+  const { withEnvelope } = await import('../../src/core/envelope.ts');
+  const ids = ['cropLeft', 'cropTop', 'cropRight', 'cropBottom'] as const;
+  for (const id of ids) {
+    assert.equal(PARAM_BY_ID[id].appliesTo, 'picture');
+    assert.equal(PARAM_BY_ID[id].default, 0);
+  }
+  assert.ok(ids.every((id) => paramsFor('video').some((d) => d.id === id)));
+  assert.ok(!paramsFor('audio').some((d) => d.id === 'cropLeft'));
+  let c: MediaClip = { id: 'a', kind: 'media', mediaId: 'm', trackId: 't', start: 0, duration: 48, sourceIn: 0 };
+  assert.equal(withParam(c, 'cropTop', 150).attrs?.cropTop, 100);
+  c = withEnvelope(c, 'cropLeft', [{ t: 0, v: 0 }, { t: 24, v: 40 }]) as MediaClip;
+  assert.equal(paramAt(c, 'cropLeft', 12), 20);
+});

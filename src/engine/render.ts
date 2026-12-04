@@ -83,6 +83,7 @@ function drawLayer(ctx: Ctx2D, { layer, image }: Prepared, W: number, H: number)
   ctx.save();
   ctx.globalAlpha = clamp01(layer.alpha * (v('opacity') / 100));
   applyTransform(ctx, { zoomX: v('zoomX'), zoomY: v('zoomY'), posX: v('posX'), posY: v('posY'), rotation: v('rotation') }, W, H);
+  applyCrop(ctx, v('cropLeft'), v('cropTop'), v('cropRight'), v('cropBottom'), W, H);
   if (layer.clip.kind === 'text') drawTitle(ctx, layer.clip, W, H);
   else if (image) drawContain(ctx, image, W, H);
   ctx.restore();
@@ -114,6 +115,19 @@ function applyTransform(ctx: Ctx2D, a: ClipAttrs | undefined, W: number, H: numb
   ctx.rotate(r);
   ctx.scale(sx, sy);
   ctx.translate(-W / 2, -H / 2);
+}
+
+/**
+ * Crop (percent of the frame from each edge), in the clip's own coordinates,
+ * so it zooms, moves and rotates with the picture.
+ */
+function applyCrop(ctx: Ctx2D, l: number, t: number, r: number, b: number, W: number, H: number): void {
+  if (l <= 0 && t <= 0 && r <= 0 && b <= 0) return;
+  const x = (W * l) / 100;
+  const y = (H * t) / 100;
+  ctx.beginPath();
+  ctx.rect(x, y, Math.max(0, W - x - (W * r) / 100), Math.max(0, H - y - (H * b) / 100));
+  ctx.clip();
 }
 
 function clamp01(x: number): number {

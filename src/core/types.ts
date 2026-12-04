@@ -61,6 +61,14 @@ export interface ClipAttrs {
   rotation?: number;
   /** Opacity in percent. */
   opacity?: number;
+  /**
+   * Crop from each edge, in percent of the frame. Applied before zoom,
+   * position and rotation, so the crop moves with the picture.
+   */
+  cropLeft?: number;
+  cropTop?: number;
+  cropRight?: number;
+  cropBottom?: number;
 }
 
 /**

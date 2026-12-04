@@ -125,6 +125,7 @@ export function InspectorPanel(props: Props) {
           ))}
         </Section>
         {picture && <Section title="Transform">{params(picture, 'Transform')}</Section>}
+        {picture && <Section title="Crop">{params(picture, 'Crop')}</Section>}
         {picture && <Section title="Composite">{params(picture, 'Composite')}</Section>}
         {sound && (
           <Section title="Audio">

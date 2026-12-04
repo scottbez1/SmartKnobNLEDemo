@@ -39,6 +39,10 @@ export const PARAMS: ParamDef[] = [
   { id: 'posX', label: 'Position X', unit: '%', min: -100, max: 100, step: 0.1, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Transform', color: '#ff8a65' },
   { id: 'posY', label: 'Position Y', unit: '%', min: -100, max: 100, step: 0.1, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Transform', color: '#ff5fa2' },
   { id: 'rotation', label: 'Rotation', unit: '°', min: -180, max: 180, step: 0.5, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Transform', color: '#b388ff' },
+  { id: 'cropLeft', label: 'Crop Left', unit: '%', min: 0, max: 100, step: 0.1, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Crop', color: '#ffb74d' },
+  { id: 'cropTop', label: 'Crop Top', unit: '%', min: 0, max: 100, step: 0.1, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Crop', color: '#e6ee9c' },
+  { id: 'cropRight', label: 'Crop Right', unit: '%', min: 0, max: 100, step: 0.1, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Crop', color: '#4dd0e1' },
+  { id: 'cropBottom', label: 'Crop Bottom', unit: '%', min: 0, max: 100, step: 0.1, default: 0, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Crop', color: '#f48fb1' },
   { id: 'opacity', label: 'Opacity', unit: '%', min: 0, max: 100, step: 1, default: 100, appliesTo: 'picture', keyframable: true, envelope: 'absolute', group: 'Composite', color: '#7be495' },
 ];
 

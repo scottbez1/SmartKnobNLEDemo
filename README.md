@@ -10,7 +10,7 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Picture and sound placed as linked clips that edit together (linked selection can be turned off)
 - Selection and Blade tools; move (including across tracks), trim, split, delete, copy/paste, snapping, undo/redo
 - Filmstrip thumbnails on video clips, waveforms on audio clips, stereo level meters
-- Docked Inspector: transitions, zoom, position, rotation and opacity for picture, volume and keyframes for sound, or the selected transition's type and length
+- Docked Inspector: transitions, zoom, position, rotation, crop (left/top/right/bottom) and opacity for picture, volume and keyframes for sound, or the selected transition's type and length
 - Transitions library (Media pool → Transitions)
 - Keyframes for every attribute: open a track's curves (curve button in the track header) to plot and edit any selection of attributes as separate lines, or use the ◆ buttons in the Inspector (see `docs/ENVELOPES.md`)
 - Per-track snapping, edge highlight when the playhead sits on a cut, and a SmartKnob panel

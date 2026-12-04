@@ -1,7 +1,7 @@
 # Clip parameters, envelopes and control surfaces
 
 Status: every clip attribute (volume, zoom X/Y, position X/Y, rotation,
-opacity) can be static or keyframed, edited in the Inspector or in a track's
+crop left/top/right/bottom, opacity) can be static or keyframed, edited in the Inspector or in a track's
 automation area. Playback speed and control surfaces (FaderBuddy) are planned;
 this note records the design so they fit.
 
@@ -36,6 +36,9 @@ this note records the design so they fit.
     static volume; every other parameter's keyframes are its value.
   - `paramAt(clip, id, t)` gives the value at any time; the renderer and audio
     use it, so preview and export match.
+- **Crop** is in percent of the frame from each edge, applied in the clip's own
+  coordinates (before zoom, position and rotation), so the cropped picture moves
+  and rotates as one piece.
   - For volume, the keyframe value is added to the static value (both in dB).
     Dragging the volume line moves the static value; points move the keyframes.
 - Audio applies volume on its own gain node (after the transition fades), so
