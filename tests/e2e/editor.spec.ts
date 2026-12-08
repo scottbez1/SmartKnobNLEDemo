@@ -975,3 +975,115 @@ test('the player holds still while the export dialog is open', async ({ page, is
   await page.keyboard.press('ArrowRight');
   await expect(timecode(page)).toHaveText('00:00:00:01');
 });
+
+test.describe('focus (zoom and spotlight)', () => {
+  test.skip(({ isMobile }) => isMobile, 'desktop layout');
+  const preview = (page: Page) => page.getByTestId('preview');
+  /** Sum of RGB over a small patch at a fraction of the frame. */
+  const patch = (page: Page, fx: number, fy: number) =>
+    preview(page).evaluate(
+      (c: HTMLCanvasElement, [x, y]) => {
+        const d = c.getContext('2d')!.getImageData(Math.round(c.width * x) - 4, Math.round(c.height * y) - 4, 8, 8).data;
+        let sum = 0;
+        for (let i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+        return sum / 64;
+      },
+      [fx, fy],
+    );
+  const goTo = async (page: Page, f: number) => {
+    // Jump along edit points, then step the rest.
+    await page.keyboard.press('Home');
+    const edits = EDITS.filter((e) => e > 0 && e <= f);
+    for (let i = 0; i < edits.length; i++) await page.keyboard.press('ArrowDown');
+    const from = edits.length ? edits[edits.length - 1] : 0;
+    for (let i = from; i < f; i++) await page.keyboard.press('ArrowRight');
+    await expect(timecode(page)).toHaveText(tcAt(f));
+    await expect(preview(page)).toHaveAttribute('data-rendered-frame', String(f), { timeout: 10_000 });
+  };
+
+  test('a zoom near the frame edge stays inside the picture; its box edits the area', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const zoomClip = DEMO.clips.find((c) => c.kind === 'focus' && c.mode === 'zoom')!;
+    const f = zoomClip.start + Math.round(zoomClip.duration / 2);
+    await goTo(page, f);
+    // Zoomed in on the top-right: no black bars at any corner.
+    // (Polled: the first frames can draw before the video has loaded.)
+    for (const [x, y] of [[0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]]) {
+      await expect.poll(() => patch(page, x, y)).toBeGreaterThan(15);
+    }
+    const zoomed = await patch(page, 0.1, 0.1);
+
+    // Selecting it shows the whole frame and the area box (with its zoom factor).
+    const clip = page.locator('[data-track="V2"] [data-testid="clip"]').filter({ hasText: 'Zoom' });
+    await clip.scrollIntoViewIfNeeded();
+    await clip.click();
+    await expect(page.getByTestId('inspector')).toContainText('Focus');
+    const box = page.getByTestId('focus-box');
+    await expect(box).toBeVisible();
+    await expect(box).toContainText('2.4×');
+    await expect.poll(async () => Math.abs((await patch(page, 0.1, 0.1)) - zoomed)).toBeGreaterThan(30);
+
+    // Dragging the box past the bottom-left corner stops at the frame edge.
+    const screen = (await preview(page).boundingBox())!;
+    const b = (await box.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(screen.x - 200, screen.y + screen.height + 200, { steps: 5 });
+    await page.mouse.up();
+    const after = (await box.boundingBox())!;
+    expect(after.x).toBeGreaterThanOrEqual(screen.x - 1);
+    expect(after.y + after.height).toBeLessThanOrEqual(screen.y + screen.height + 1);
+    expect(Math.abs(after.x - screen.x)).toBeLessThan(3);
+    expect(Math.abs(after.y + after.height - (screen.y + screen.height))).toBeLessThan(3);
+    expect(Math.abs(after.width - b.width)).toBeLessThan(2); // moving doesn't resize
+
+    // Resizing keeps the frame's shape for a zoom, and stays inside the frame.
+    const br = (await page.getByTestId('focus-tr').boundingBox())!;
+    await page.mouse.move(br.x + br.width / 2, br.y + br.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(br.x + 2000, br.y - 2000, { steps: 5 });
+    await page.mouse.up();
+    const big = (await box.boundingBox())!;
+    expect(big.width / big.height).toBeCloseTo(screen.width / screen.height, 1);
+    expect(big.y).toBeGreaterThanOrEqual(screen.y - 1);
+
+    // One undo step per drag.
+    await page.keyboard.press('Control+z');
+    const undone = (await box.boundingBox())!;
+    expect(Math.abs(undone.width - after.width)).toBeLessThan(2);
+
+    // Deselect: the zoom is back, still with no black corners.
+    await page.keyboard.press('Escape');
+    await expect(box).toHaveCount(0);
+    await expect(preview(page)).toHaveAttribute('data-rendered-frame', String(f));
+    for (const [x, y] of [[0.02, 0.02], [0.98, 0.98]]) {
+      await expect.poll(() => patch(page, x, y)).toBeGreaterThan(15);
+    }
+  });
+
+  test('add focus, switch it to spotlight: outside the area is dimmed', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    // On the meadow, away from the demo's focus clips; measured past the ease-in.
+    const f = 72;
+    await goTo(page, f);
+    await expect.poll(() => patch(page, 0.08, 0.1)).toBeGreaterThan(40); // video loaded
+    const corner0 = await patch(page, 0.08, 0.1);
+    const centre0 = await patch(page, 0.5, 0.5);
+
+    for (let i = 0; i < 24; i++) await page.keyboard.press('ArrowLeft');
+    await page.getByTestId('add-focus').click();
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS + 1);
+    await expect(page.getByTestId('focus-box')).toBeVisible();
+    await page.getByTestId('focus-mode-spotlight').click();
+    await expect(page.getByTestId('focus-box')).toContainText('Spotlight');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('focus-box')).toHaveCount(0);
+    for (let i = 0; i < 24; i++) await page.keyboard.press('ArrowRight');
+    await expect(preview(page)).toHaveAttribute('data-rendered-frame', String(f));
+    // The default area is the middle of the frame: the corner darkens, the middle doesn't.
+    await expect.poll(() => patch(page, 0.08, 0.1)).toBeLessThan(corner0 * 0.6);
+    expect(Math.abs((await patch(page, 0.5, 0.5)) - centre0)).toBeLessThan(centre0 * 0.2);
+  });
+});

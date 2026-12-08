@@ -53,7 +53,7 @@ export function getTrack(p: Project, id: string): Track | undefined {
 
 /** Which track kind a clip may live on. */
 export function clipTrackKind(p: Project, c: Clip): TrackKind {
-  if (c.kind === 'text') return 'video';
+  if (c.kind === 'text' || c.kind === 'focus') return 'video';
   if (c.stream) return c.stream;
   const m = p.media[c.mediaId];
   return m && !m.hasVideo ? 'audio' : 'video';
@@ -62,6 +62,7 @@ export function clipTrackKind(p: Project, c: Clip): TrackKind {
 /** Whether a clip shows picture and/or plays sound. */
 export function clipStreams(p: Project, c: Clip): { video: boolean; audio: boolean } {
   if (c.kind === 'text') return { video: true, audio: false };
+  if (c.kind === 'focus') return { video: false, audio: false }; // an effect, not a picture
   const m = p.media[c.mediaId];
   if (!m) return { video: false, audio: false };
   if (c.stream === 'video') return { video: m.hasVideo, audio: false };
@@ -558,6 +559,7 @@ export function changeFrameRate(p: Project, fps: number): Project {
     const transitionIn = c.transitionIn && { ...c.transitionIn, duration: Math.max(2, conv(c.transitionIn.duration)) };
     const transitionOut = c.transitionOut && { ...c.transitionOut, duration: Math.max(2, conv(c.transitionOut.duration)) };
     const envelopes = rescaleEnvelopes(c.envelopes, k);
+    if (c.kind === 'focus') return { ...c, start, duration, ease: conv(c.ease) };
     if (c.kind !== 'media') return { ...c, start, duration, transitionIn, transitionOut, envelopes };
     const max = media[c.mediaId]?.durationFrames ?? Infinity;
     const sourceIn = Math.max(0, Math.min(conv(c.sourceIn), max - duration));

@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react';
 import type { Player, PlayerState } from '../engine/player.ts';
 import { timecode } from './format.ts';
 import { Icon } from './icons.tsx';
+import { FocusBox } from './FocusBox.tsx';
+import type { FrameRect } from '../core/types.ts';
 
 interface Props {
   player: Player;
@@ -14,9 +16,11 @@ interface Props {
   /** Name of the clip under the playhead on the top-most visible video track. */
   clipName: string | null;
   onSettings(): void;
+  /** A selected focus clip: show its area as a box to drag (while paused). */
+  focusEdit?: { region: FrameRect; lockAspect: boolean; onChange(region: FrameRect, commit: boolean): void };
 }
 
-export function Viewer({ player, state, fps, totalFrames, width, height, title, clipName, onSettings }: Props) {
+export function Viewer({ player, state, fps, totalFrames, width, height, title, clipName, onSettings, focusEdit }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -50,6 +54,9 @@ export function Viewer({ player, state, fps, totalFrames, width, height, title, 
           }}
         >
           <canvas ref={canvasRef} width={width} height={height} data-testid="preview" />
+          {focusEdit && !state.playing && (
+            <FocusBox region={focusEdit.region} lockAspect={focusEdit.lockAspect} onChange={focusEdit.onChange} />
+          )}
           {shuttle && (
             <span className="viewer-speed">
               {state.speed > 0 ? '▶' : '◀'} {Math.abs(state.speed)}×

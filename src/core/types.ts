@@ -145,7 +145,31 @@ export interface TitleStyle {
   backgroundOpacity: number;
 }
 
-export type Clip = MediaClip | TextClip;
+/** A rectangle in frame-relative units: 0..1 across and down. */
+export interface FrameRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * A focus clip: zooms into and/or spotlights part of the picture on the tracks
+ * below it, for its duration (like an adjustment layer). See core/focus.ts.
+ */
+export interface FocusClip extends ClipBase {
+  kind: 'focus';
+  /** The area to focus on. */
+  region: FrameRect;
+  /** Zoom into the area, dim everything else, or both. */
+  mode: 'zoom' | 'spotlight' | 'both';
+  /** Frames to ease in at the start and out at the end. */
+  ease: number;
+  /** How dark the spotlight makes the rest of the picture, 0..1. */
+  dim: number;
+}
+
+export type Clip = MediaClip | TextClip | FocusClip;
 
 export interface MediaInfo {
   id: string;

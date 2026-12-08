@@ -62,7 +62,8 @@ export function AutomationRow(props: Props) {
   const active = props.active && lanes.includes(props.active) ? props.active : lanes[0];
   const [menu, setMenu] = useState(false);
   const available = paramsFor(track.kind).filter((d) => !lanes.includes(d.id));
-  const clips = project.clips.filter((c) => c.trackId === track.id);
+  // Focus clips have no attributes to automate.
+  const clips = project.clips.filter((c) => c.trackId === track.id && c.kind !== 'focus');
   const def = active ? PARAM_BY_ID[active] : undefined;
   const underPlayhead = clips.find((c) => props.playhead >= c.start && props.playhead < clipEnd(c));
 

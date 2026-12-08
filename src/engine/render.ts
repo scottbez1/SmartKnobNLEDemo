@@ -1,6 +1,7 @@
 // Draws one composited timeline frame to a 2D canvas.
 
 import { trackFrameAt, videoTracksBottomUp, type Layer } from '../core/compose.ts';
+import type { FocusFrame } from '../core/focus.ts';
 import type { ClipAttrs, Project, TextClip } from '../core/types.ts';
 import { drawTitle, loadTitleFonts } from './title.ts';
 import { paramAt, type ParamId } from '../core/params.ts';
@@ -25,6 +26,8 @@ export async function renderFrame(
   frame: number,
   media: MediaRegistry,
   exact: boolean,
+  /** Show this focus clip's area unzoomed (while you're choosing the area). */
+  bypassFocus?: string,
 ): Promise<void> {
   const tracks = videoTracksBottomUp(project).map((t) => trackFrameAt(project, t, frame));
 
@@ -53,6 +56,11 @@ export async function renderFrame(
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
   tracks.forEach((tf, i) => {
+    if (tf.focus) {
+      // A focus clip acts on everything drawn so far (the tracks below it).
+      if (tf.focus.clipId !== bypassFocus) applyFocus(ctx, tf.focus, W, H);
+      return;
+    }
     const overlay = tf.overlay && tf.overlay.alpha > 0 ? tf.overlay : undefined;
     if (!tf.additive && !overlay) {
       // Common case: draw straight onto the frame.
@@ -120,6 +128,58 @@ function applyTransform(ctx: Ctx2D, a: ClipAttrs | undefined, W: number, H: numb
   ctx.rotate(r);
   ctx.scale(sx, sy);
   ctx.translate(-W / 2, -H / 2);
+}
+
+let focusScratch: Ctx2D | null = null;
+
+/**
+ * Zoom into the focus viewport (always inside the frame, so no empty edges),
+ * then dim everything outside the spotlight area.
+ */
+function applyFocus(ctx: Ctx2D, f: FocusFrame, W: number, H: number): void {
+  const v = f.viewport;
+  const zoomed = v.w < 0.999 || v.h < 0.999 || v.x > 0.001 || v.y > 0.001;
+  if (zoomed) {
+    if (!focusScratch || focusScratch.canvas.width !== W || focusScratch.canvas.height !== H) {
+      const c =
+        typeof OffscreenCanvas !== 'undefined'
+          ? new OffscreenCanvas(W, H)
+          : Object.assign(document.createElement('canvas'), { width: W, height: H });
+      focusScratch = c.getContext('2d') as Ctx2D;
+    }
+    focusScratch.globalCompositeOperation = 'copy';
+    focusScratch.drawImage(ctx.canvas, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'copy';
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(focusScratch.canvas, v.x * W, v.y * H, v.w * W, v.h * H, 0, 0, W, H);
+    ctx.restore();
+  }
+  const s = f.spotlight;
+  if (s && s.dim > 0.001) {
+    // The spotlight area, where it lands after zooming.
+    const x = ((s.rect.x - v.x) / v.w) * W;
+    const y = ((s.rect.y - v.y) / v.h) * H;
+    const w = (s.rect.w / v.w) * W;
+    const h = (s.rect.h / v.h) * H;
+    const r = Math.min(w, h, Math.min(W, H) * 0.08) * 0.25;
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.rect(0, 0, W, H);
+    ctx.roundRect(x, y, w, h, r);
+    ctx.fillStyle = `rgb(0 0 0 / ${clamp01(s.dim)})`;
+    ctx.fill('evenodd');
+    // A soft rim so the area reads as highlighted.
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, r);
+    ctx.lineWidth = Math.max(2, Math.min(W, H) * 0.003);
+    ctx.strokeStyle = `rgb(255 255 255 / ${clamp01(s.dim * 0.9)})`;
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 /**

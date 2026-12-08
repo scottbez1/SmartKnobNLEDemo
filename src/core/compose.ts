@@ -2,6 +2,7 @@
 
 import { clipEnd, type Clip, type Project, type Track } from './types.ts';
 import { clipStreams, isTrackAudible } from './timeline.ts';
+import { focusAt, type FocusFrame } from './focus.ts';
 
 export interface Layer {
   clip: Clip;
@@ -19,6 +20,8 @@ export interface TrackFrame {
    * fades out wherever B doesn't cover it.
    */
   additive?: boolean;
+  /** A focus clip on this track: zoom/spotlight what's below (see core/focus.ts). */
+  focus?: FocusFrame;
 }
 
 interface Window {
@@ -67,7 +70,10 @@ export function transitionWindow(p: Project, c: Clip): Window | undefined {
 }
 
 export function trackFrameAt(p: Project, track: Track, frame: number): TrackFrame {
-  const clips = p.clips.filter((c) => c.trackId === track.id);
+  const focus = focusAt(p, track, frame);
+  if (focus) return { layers: [], focus };
+  // Focus clips draw nothing themselves.
+  const clips = p.clips.filter((c) => c.trackId === track.id && c.kind !== 'focus');
 
   for (const b of clips) {
     const win = transitionWindow(p, b);

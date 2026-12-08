@@ -15,6 +15,7 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Keyframes for every attribute: open a track's curves (curve button in the track header) to plot and edit any selection of attributes as separate lines, or use the ◆ buttons in the Inspector (see `docs/ENVELOPES.md`)
 - Per-track snapping, edge highlight when the playhead sits on a cut, and a SmartKnob panel
 - Cross dissolve and dip to black/white transitions
+- Focus clips for screencasts: zoom in on an area, spotlight it (dim the rest), or both, with smooth ease in and out. Drag the area's box in the viewer; areas at the frame's edge zoom without black borders (see `docs/FOCUS.md`)
 - Real-time canvas preview with mixed audio
 - Frame-accurate export to MP4 or WebM, with audio (WebCodecs)
 - Multiple projects (open, create, rename, duplicate, delete), autosaved in the browser
@@ -49,6 +50,8 @@ iPad may clear a site's data after 7 days without a visit.
 | N | Snapping on/off |
 | Ctrl+Shift+L | Linked selection on/off |
 | T | Add a title |
+| F | Add a focus (zoom / spotlight) at the playhead |
+| Esc | Clear the selection |
 | I | Show or hide the Inspector |
 | Delete | Delete selected clips |
 | Ctrl+C / Ctrl+V | Copy / paste at the playhead |

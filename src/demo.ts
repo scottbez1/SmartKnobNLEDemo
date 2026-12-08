@@ -132,6 +132,19 @@ export function demoProject(): Project {
     },
   });
 
+  // --- V2: focus moves. A spotlight on the rodents, then a punch-in on the top
+  // right edge of "The plan" (the viewport stays inside the frame at the edge).
+  clips.push(
+    {
+      id: newId(), kind: 'focus', trackId: v2.id, start: s(14.25), duration: s(2.75),
+      mode: 'spotlight', region: { x: 0.3, y: 0.38, w: 0.42, h: 0.5 }, ease: s(0.5), dim: 0.55,
+    },
+    {
+      id: newId(), kind: 'focus', trackId: v2.id, start: s(18.75), duration: s(2.75),
+      mode: 'zoom', region: { x: 0.58, y: 0.3, w: 0.42, h: 0.42 }, ease: s(0.6), dim: 0.6,
+    },
+  );
+
   // --- V3: titles.
   clips.push(
     {

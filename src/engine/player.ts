@@ -105,6 +105,14 @@ export class Player {
     this.requestRender(!this.state.playing);
   }
 
+  private focusBypass: string | null = null;
+  /** Show this focus clip unzoomed while paused (to choose its area). */
+  setFocusBypass(id: string | null): void {
+    if (id === this.focusBypass) return;
+    this.focusBypass = id;
+    this.requestRender(true);
+  }
+
   /** Decoded audio for export. */
   get audioBuffers(): Map<string, AudioBuffer> {
     return this.buffers;
@@ -326,7 +334,9 @@ export class Player {
       if (c.height !== this.project.height) c.height = this.project.height;
       const ctx = c.getContext('2d');
       const frame = Math.round(this.state.frame);
-      if (ctx) await renderFrame(ctx, this.project, frame, this.media, exact);
+      // While paused, a focus clip being edited shows the whole frame.
+      const bypass = this.state.playing ? undefined : (this.focusBypass ?? undefined);
+      if (ctx) await renderFrame(ctx, this.project, frame, this.media, exact, bypass);
       // Which frame the canvas shows (tests wait on this before reading pixels).
       c.dataset.renderedFrame = String(frame);
     } catch (e) {

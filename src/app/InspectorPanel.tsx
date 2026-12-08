@@ -12,8 +12,9 @@ import {
   type Edge,
   type TransitionRef,
 } from '../core/timeline.ts';
-import { clipEnd, type Clip, type MediaClip, type Project, type Transition, type TransitionType } from '../core/types.ts';
+import { clipEnd, type Clip, type FocusClip, type MediaClip, type Project, type Transition, type TransitionType } from '../core/types.ts';
 import { shortDuration, timecode } from './format.ts';
+import { MAX_ZOOM, regionForZoom, zoomFor } from '../core/focus.ts';
 import { Icon } from './icons.tsx';
 import { TitleEditor } from './TitleEditor.tsx';
 import { transitionLabel, transitionName } from './Timeline.tsx';
@@ -75,6 +76,14 @@ export function InspectorPanel(props: Props) {
         <button className="btn danger-btn" onClick={props.onDeleteTransition} data-testid="delete-transition">
           <Icon name="trash" size={14} /> Delete transition
         </button>
+      </Section>
+    );
+  } else if (clip && clip.kind === 'focus') {
+    title = 'Focus';
+    subtitle = `${timecode(clip.start, project.fps)} – ${timecode(clipEnd(clip), project.fps)} · ${shortDuration(clip.duration, project.fps)}`;
+    body = (
+      <Section title="Focus">
+        <FocusFields clip={clip} fps={project.fps} onPreview={props.onPreviewClip} onCommit={props.onCommitClip} />
       </Section>
     );
   } else if (clip) {
@@ -167,6 +176,147 @@ export function InspectorPanel(props: Props) {
       </header>
       <div className="insp-body">{body}</div>
     </aside>
+  );
+}
+
+const FOCUS_MODES: { id: FocusClip['mode']; label: string }[] = [
+  { id: 'zoom', label: 'Zoom' },
+  { id: 'spotlight', label: 'Spotlight' },
+  { id: 'both', label: 'Zoom + spotlight' },
+];
+
+/** Settings for a focus clip; the area itself is dragged in the viewer. */
+function FocusFields(props: {
+  clip: FocusClip;
+  fps: number;
+  onPreview(update: (c: Clip) => Clip, clipId: string): void;
+  onCommit(update: (c: Clip) => Clip, clipId: string): void;
+}) {
+  const { clip, fps } = props;
+  const set = (patch: Partial<FocusClip>) => (c: Clip) => (c.kind === 'focus' ? { ...c, ...patch } : c);
+  const zoom = zoomFor(clip.region);
+  const [drag, setDrag] = useState<{ zoom?: number; ease?: number; dim?: number }>({});
+  const commit = (patch: Partial<FocusClip>) => {
+    setDrag({});
+    props.onCommit(set(patch), clip.id);
+  };
+  const zoomPatch = (z: number) => ({ region: regionForZoom(clip.region, z) });
+  return (
+    <>
+      <p className="insp-hint focus-hint">
+        Drag the box in the viewer to choose the area, and its corners to resize it. The viewer shows the whole frame
+        while this is selected; play or deselect to see the result.
+      </p>
+      <div className="field">
+        <span>Effect</span>
+        <div className="segmented" role="radiogroup" aria-label="Focus effect">
+          {FOCUS_MODES.map((m) => (
+            <button
+              key={m.id}
+              role="radio"
+              aria-checked={clip.mode === m.id}
+              className={clip.mode === m.id ? 'on' : ''}
+              onClick={() => commit({ mode: m.id })}
+              data-testid={`focus-mode-${m.id}`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {clip.mode !== 'spotlight' && (
+        <div className="attr-row">
+          <label htmlFor="focus-zoom">Zoom</label>
+          <input
+            id="focus-zoom"
+            type="range"
+            min={1}
+            max={MAX_ZOOM}
+            step={0.1}
+            value={drag.zoom ?? zoom}
+            onChange={(e) => {
+              const z = Number(e.target.value);
+              setDrag({ zoom: z });
+              props.onPreview(set(zoomPatch(z)), clip.id);
+            }}
+            onPointerUp={(e) => commit(zoomPatch(Number((e.target as HTMLInputElement).value)))}
+            onKeyUp={(e) => commit(zoomPatch(Number((e.target as HTMLInputElement).value)))}
+          />
+          <span className="attr-num">
+            <input
+              type="number"
+              aria-label="Zoom (×)"
+              min={1}
+              max={MAX_ZOOM}
+              step={0.1}
+              value={Math.round((drag.zoom ?? zoom) * 10) / 10}
+              onChange={(e) => e.target.value !== '' && commit(zoomPatch(Number(e.target.value)))}
+            />
+            <span className="attr-unit">×</span>
+          </span>
+        </div>
+      )}
+      <div className="attr-row">
+        <label htmlFor="focus-ease">Ease in/out</label>
+        <input
+          id="focus-ease"
+          type="range"
+          min={0}
+          max={Math.max(1, Math.floor(clip.duration / 2))}
+          step={1}
+          value={drag.ease ?? clip.ease}
+          onChange={(e) => {
+            const v = Number(e.target.value);
+            setDrag({ ease: v });
+            props.onPreview(set({ ease: v }), clip.id);
+          }}
+          onPointerUp={(e) => commit({ ease: Number((e.target as HTMLInputElement).value) })}
+          onKeyUp={(e) => commit({ ease: Number((e.target as HTMLInputElement).value) })}
+        />
+        <span className="attr-num">
+          <input
+            type="number"
+            aria-label="Ease (frames)"
+            min={0}
+            value={drag.ease ?? clip.ease}
+            onChange={(e) => e.target.value !== '' && commit({ ease: Math.max(0, Math.round(Number(e.target.value))) })}
+          />
+          <span className="attr-unit">fr</span>
+        </span>
+        <span className="attr-unit secs">{((drag.ease ?? clip.ease) / fps).toFixed(2)}s</span>
+      </div>
+      {clip.mode !== 'zoom' && (
+        <div className="attr-row">
+          <label htmlFor="focus-dim">Dim</label>
+          <input
+            id="focus-dim"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={Math.round((drag.dim ?? clip.dim) * 100)}
+            onChange={(e) => {
+              const v = Number(e.target.value) / 100;
+              setDrag({ dim: v });
+              props.onPreview(set({ dim: v }), clip.id);
+            }}
+            onPointerUp={(e) => commit({ dim: Number((e.target as HTMLInputElement).value) / 100 })}
+            onKeyUp={(e) => commit({ dim: Number((e.target as HTMLInputElement).value) / 100 })}
+          />
+          <span className="attr-num">
+            <input
+              type="number"
+              aria-label="Dim (%)"
+              min={0}
+              max={100}
+              value={Math.round((drag.dim ?? clip.dim) * 100)}
+              onChange={(e) => e.target.value !== '' && commit({ dim: Math.max(0, Math.min(1, Number(e.target.value) / 100)) })}
+            />
+            <span className="attr-unit">%</span>
+          </span>
+        </div>
+      )}
+    </>
   );
 }
 

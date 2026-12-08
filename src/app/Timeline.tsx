@@ -24,7 +24,8 @@ import {
   trimLinked,
   withLinked,
 } from '../core/timeline.ts';
-import { clipEnd, type Clip, type MediaClip, type MediaInfo, type Project, type Track } from '../core/types.ts';
+import { clipEnd, type Clip, type FocusClip, type MediaClip, type MediaInfo, type Project, type Track } from '../core/types.ts';
+import { zoomFor } from '../core/focus.ts';
 import { thumbAt, visuals, type MediaVisuals } from '../media/visuals.ts';
 import { addPoint, dbToGain, evalEnvelope, movePoint, removePoint, withGainEnvelope } from '../core/envelope.ts';
 import { withParam, type ParamId } from '../core/params.ts';
@@ -727,9 +728,14 @@ interface ClipViewProps {
 }
 
 function ClipView({ clip, project, zoom, selected, hotFrame, onGainEdit, ...h }: ClipViewProps) {
-  const kind = clip.kind === 'text' ? 'text' : clipTrackKind(project, clip);
+  const kind = clip.kind === 'text' || clip.kind === 'focus' ? clip.kind : clipTrackKind(project, clip);
   const media = clip.kind === 'media' ? project.media[clip.mediaId] : undefined;
-  const label = clip.kind === 'text' ? clip.text : (media?.name ?? 'Missing media');
+  const label =
+    clip.kind === 'text'
+      ? clip.text
+      : clip.kind === 'focus'
+        ? focusLabel(clip)
+        : (media?.name ?? 'Missing media');
   const w = Math.max(2, clip.duration * zoom);
   const vis = media ? visuals.get(media.id) : undefined;
   return (
@@ -763,6 +769,7 @@ function ClipView({ clip, project, zoom, selected, hotFrame, onGainEdit, ...h }:
       <span className="clip-name">
         {clip.linkId && <Icon name="link" size={10} />}
         {kind === 'text' && <Icon name="text" size={11} />}
+        {kind === 'focus' && <Icon name="focus" size={11} />}
         <span className="clip-label">{label}</span>
       </span>
       {selected && (
@@ -1066,4 +1073,10 @@ export function transitionName(t: string): string {
 export function transitionLabel(t: string, where: 'cut' | 'in' | 'out'): string {
   if (t !== 'dissolve' || where === 'cut') return transitionName(t);
   return where === 'in' ? 'Fade In' : 'Fade Out';
+}
+
+/** "Zoom 2.5×", "Spotlight" or "Zoom 2.5× + spotlight". */
+export function focusLabel(c: FocusClip): string {
+  const z = `Zoom ${zoomFor(c.region).toFixed(1)}×`;
+  return c.mode === 'zoom' ? z : c.mode === 'spotlight' ? 'Spotlight' : `${z} + spotlight`;
 }

@@ -29,6 +29,7 @@ import {
 import {
   clipEnd,
   type Clip,
+  type FocusClip,
   type MediaInfo,
   type Project,
   type TextClip,
@@ -418,6 +419,35 @@ export function App() {
     );
   };
 
+  /**
+   * Add a 3-second focus (zoom) at the playhead. It goes on the lowest free
+   * video track above V1, so it zooms the footage but not titles above it.
+   */
+  const addFocus = () => {
+    const id = newId();
+    apply(
+      (p) => {
+        let proj = p;
+        const start = Math.round(playhead);
+        const duration = proj.fps * 3;
+        const free = (trackId: string) =>
+          !proj.clips.some((c) => c.trackId === trackId && c.start < start + duration && clipEnd(c) > start);
+        const videos = proj.tracks.filter((t) => t.kind === 'video'); // top first
+        let track = videos.slice(0, -1).reverse().find((t) => free(t.id));
+        if (!track) {
+          proj = addTrack(proj, 'video');
+          track = proj.tracks[0];
+        }
+        const clip: FocusClip = {
+          id, kind: 'focus', trackId: track.id, start, duration, mode: 'zoom',
+          region: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 }, ease: Math.round(proj.fps * 0.5), dim: 0.6,
+        };
+        return addClip(proj, clip);
+      },
+      [id],
+    );
+  };
+
   /** Import files into the bin; resolves with the ones that worked. */
   const importFiles = async (files: File[], showBin = true): Promise<MediaInfo[]> => {
     const done: MediaInfo[] = [];
@@ -502,6 +532,11 @@ export function App() {
     };
   }, []);
 
+  // While a focus clip is selected, the paused viewer shows the whole frame
+  // (with the area box) instead of the zoomed result.
+  const focusSelected = single?.kind === 'focus' ? single.id : null;
+  useEffect(() => player.setFocusBypass(focusSelected), [player, focusSelected]);
+
   // -- SmartKnob ------------------------------------------------------------
 
   // SmartKnob Scroll detents: clip edges on tracks whose magnet is on (plus start and end).
@@ -545,6 +580,8 @@ export function App() {
     Backspace: doDelete,
     n: () => setSnapping((x) => !x),
     t: addTitle,
+    f: addFocus,
+    Escape: () => select([]),
     '=': () => zoomBy(1.5),
     '-': () => zoomBy(1 / 1.5),
   };
@@ -691,6 +728,20 @@ export function App() {
           title="Timeline 1"
           clipName={onScreen}
           onSettings={() => setSettingsOpen(true)}
+          focusEdit={
+            single?.kind === 'focus'
+              ? {
+                  region: single.region,
+                  lockAspect: single.mode !== 'spotlight',
+                  onChange: (region, commit) => {
+                    const id = single.id;
+                    const update = (c: Clip) => (c.kind === 'focus' && c.id === id ? { ...c, region } : c);
+                    if (commit) apply((p) => ({ ...p, clips: p.clips.map(update) }));
+                    else dispatch({ type: 'preview', project: { ...committed, clips: committed.clips.map(update) } });
+                  },
+                }
+              : undefined
+          }
         />
         {inspectorOpen && (
           <InspectorPanel
@@ -798,6 +849,14 @@ export function App() {
         <div className="tool-group" role="group" aria-label="Add">
           <button className="tool" onClick={addTitle} title="Add title at playhead (T)">
             <Icon name="text" />
+          </button>
+          <button
+            className="tool"
+            onClick={addFocus}
+            title="Add a focus at the playhead: zoom into or spotlight part of the picture (F)"
+            data-testid="add-focus"
+          >
+            <Icon name="focus" />
           </button>
           <button
             className="tool"
