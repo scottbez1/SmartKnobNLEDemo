@@ -6,7 +6,7 @@ A browser-based video editor (non-linear editor) that you can drive with a
 
 ## Features
 
-- Any number of video and audio tracks, with mute, solo and hide
+- Any number of video and audio tracks, with mute, solo and hide. Drag a track's name to reorder it; tap the name (or right-click the header) to add a track above or below, move or remove it
 - Picture and sound placed as linked clips that edit together (linked selection can be turned off)
 - Selection and Blade tools; move (including across tracks), trim, split, delete, copy/paste, snapping, undo/redo
 - Filmstrip thumbnails on video clips, waveforms on audio clips, stereo level meters
@@ -19,7 +19,7 @@ A browser-based video editor (non-linear editor) that you can drive with a
 - Real-time canvas preview with mixed audio
 - Frame-accurate export to MP4 or WebM, with audio (WebCodecs)
 - Multiple projects (open, create, rename, duplicate, delete), autosaved in the browser
-- SmartKnob with the three demo modes: press the knob to cycle **Scroll** (red), **Frames** (green) and **Speed** (blue)
+- SmartKnob with the three demo modes: press the knob to cycle **Scroll** (red), **Frames** (green) and **Speed** (blue). Starting playback in the editor switches the knob to Speed, set to the playing speed
 - A built-in 1080p 24 fps demo project with clips from Big Buck Bunny
 - Project settings for timeline size and frame rate (24, 25, 30, 50, 60 fps)
 

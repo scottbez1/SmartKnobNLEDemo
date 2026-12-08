@@ -1087,3 +1087,109 @@ test.describe('focus (zoom and spotlight)', () => {
     expect(Math.abs((await patch(page, 0.5, 0.5)) - centre0)).toBeLessThan(centre0 * 0.2);
   });
 });
+
+test.describe('track and clip dragging fixes', () => {
+  test.skip(({ isMobile }) => isMobile, 'mouse');
+
+  test('a clip dragged to another track lets go on release', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    await page.locator('[data-track="V2"]').getByTestId('track-curves').click(); // all rows on screen
+    const spot = page.locator('[data-testid="clip"]').filter({ hasText: 'Spotlight' });
+    await spot.scrollIntoViewIfNeeded();
+    await spot.click();
+    // Over an audio row, a video clip stays on the nearest video track (V1),
+    // and the release lands off the clip: that used to leave the drag stuck.
+    for (const [target, lands] of [['V3', 'V3'], ['A1', 'V1'], ['V2', 'V2']]) {
+      const s = (await spot.boundingBox())!;
+      const row = (await page.locator(`[data-track="${target}"] .tl-lane`).boundingBox())!;
+      await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(s.x + s.width / 2, row.y + row.height / 2, { steps: 6 });
+      await page.mouse.up();
+      await expect(page.locator(`[data-track="${lands}"] [data-testid="clip"]`).filter({ hasText: 'Spotlight' })).toHaveCount(1);
+      // Hovering over the clip after letting go doesn't drag it.
+      const before = (await spot.boundingBox())!;
+      await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2, { steps: 3 });
+      await page.mouse.move(before.x + before.width / 2 + 150, before.y + before.height / 2, { steps: 4 });
+      expect((await spot.boundingBox())!.x).toBeCloseTo(before.x, 0);
+    }
+    // Each move was one undo step.
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('[data-track="V1"] [data-testid="clip"]').filter({ hasText: 'Spotlight' })).toHaveCount(1);
+  });
+
+  test('volume set on one clip stays when another clip is changed', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const pick = async (track: string, nth: number) => {
+      const clip = page.locator(`[data-track="${track}"] [data-testid="clip"]`).nth(nth);
+      await clip.scrollIntoViewIfNeeded();
+      const b = (await clip.boundingBox())!;
+      await clip.click({ position: { x: b.width / 2, y: b.height - 6 } });
+      await expect(clip).toHaveClass(/selected/);
+      return clip;
+    };
+    // (The volume readout is on the selected clip's line.)
+    const volume = async (nth: number) => (await pick('A1', nth)).getByTestId('gain-hit').locator('title');
+    const dragDown = async (track: string, nth: number) => {
+      const clip = await pick(track, nth);
+      const line = (await clip.getByTestId('gain-line').boundingBox())!;
+      const x = line.x + line.width / 3;
+      const y0 = line.y + line.height * (12 / 72);
+      await page.mouse.move(x, y0);
+      await page.mouse.down();
+      await page.mouse.move(x, y0 + line.height * 0.2, { steps: 5 });
+      await page.mouse.up();
+      return clip.getByTestId('gain-hit').locator('title');
+    };
+    await expect(await dragDown('A1', 2)).toHaveText(/Volume -1\d\.\d dB/);
+    await expect(await dragDown('A1', 3)).toHaveText(/Volume -1\d\.\d dB/);
+    await expect(await volume(2)).toHaveText(/Volume -1\d\.\d dB/); // used to snap back to 0 dB
+    // And each drag is its own undo step.
+    await page.keyboard.press('Control+z');
+    await expect(await volume(3)).toHaveText(/Volume \+?0\.0 dB/);
+    await expect(await volume(2)).toHaveText(/Volume -1\d\.\d dB/);
+  });
+
+  test('tracks: insert from the track menu, drag to reorder', async ({ page }) => {
+    await page.goto('/');
+    await expect(clips(page)).toHaveCount(DEMO_CLIPS);
+    const order = () => page.locator('.tl-row[data-track-id] .tl-badge').allInnerTexts();
+    expect(await order()).toEqual(['V3', 'V2', 'V1', 'A1', 'A2', 'A3']);
+    const titlesId = await page.locator('[data-track="V3"]').getAttribute('data-track-id');
+
+    // Tap the V1 name: menu → Add track above. It becomes V2; V2 and V3 move up a number.
+    await page.locator('[data-track="V1"]').getByTestId('track-name').click();
+    const menu = page.getByTestId('track-menu');
+    await expect(menu).toContainText('Video track V1');
+    await menu.getByRole('menuitem', { name: 'Add track above' }).click();
+    await expect(menu).toHaveCount(0);
+    expect(await order()).toEqual(['V4', 'V3', 'V2', 'V1', 'A1', 'A2', 'A3']);
+    await expect(page.locator('[data-track="V2"] [data-testid="clip"]')).toHaveCount(0); // the new, empty one
+    await expect(page.locator('[data-track="V4"]')).toHaveAttribute('data-track-id', titlesId!);
+
+    // Right-click an audio header: Add track below.
+    await page.locator('[data-track="A1"] .tl-head').click({ button: 'right' });
+    await menu.getByRole('menuitem', { name: 'Add track below' }).click();
+    expect(await order()).toEqual(['V4', 'V3', 'V2', 'V1', 'A1', 'A2', 'A3', 'A4']);
+
+    // Drag the titles track (V4) down below V1: it becomes V1 and keeps its clips.
+    await page.locator('[data-track="V3"]').getByTestId('track-curves').click(); // close the demo's curves
+    const name = page.locator('[data-track="V4"]').getByTestId('track-name');
+    await name.scrollIntoViewIfNeeded();
+    const from = (await name.boundingBox())!;
+    const v1 = (await page.locator('[data-track="V1"]').boundingBox())!;
+    await page.mouse.move(from.x + 10, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 10, v1.y + v1.height * 0.8, { steps: 8 });
+    await expect(page.locator('.tl-row.track-drop-below')).toHaveCount(1);
+    await page.mouse.up();
+    await expect(page.locator('[data-track="V1"]')).toHaveAttribute('data-track-id', titlesId!);
+    await expect(page.locator('[data-track="V1"] [data-testid="clip"]')).toHaveCount(2);
+    expect(await order()).toEqual(['V4', 'V3', 'V2', 'V1', 'A1', 'A2', 'A3', 'A4']);
+    // A video track can't be dropped among the audio tracks.
+    await page.keyboard.press('Control+z');
+    await expect(page.locator('[data-track="V4"]')).toHaveAttribute('data-track-id', titlesId!);
+  });
+});

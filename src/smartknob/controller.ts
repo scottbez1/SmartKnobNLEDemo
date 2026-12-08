@@ -12,6 +12,7 @@ import {
   nextMode,
   scrollMaxPosition,
   scrollPositionToFrame,
+  knobForSpeed,
   speedBounds,
   speedFromKnob,
   type KnobMode,
@@ -25,8 +26,10 @@ export interface KnobContext {
   zoom: number;
   /** Edit points (clip edges on all tracks, plus timeline start and end). */
   editFrames: number[];
-  /** True while the editor is playing on its own (not driven by the knob). */
+  /** True while the editor is playing (on its own, or shuttled by the knob). */
   playing: boolean;
+  /** Playback speed while playing (1 = normal, negative = reverse). */
+  speed: number;
 }
 
 export interface KnobActions {
@@ -138,6 +141,19 @@ export class KnobController {
    */
   update(ctx: KnobContext): void {
     if (!this.config) return;
+    // Playback started, stopped or changed speed in the editor rather than
+    // from the knob: switch to Speed mode, with the knob where that speed is.
+    const editorSpeed = ctx.playing ? ctx.speed : 0;
+    if (editorSpeed !== this.speed && (this.mode === 'speed' || editorSpeed !== 0)) {
+      this.mode = 'speed';
+      this.lastInput = null;
+      this.speed = editorSpeed;
+      this.positionNonce = (this.positionNonce + 1) % 256;
+      this.config = this.buildConfig(ctx, true);
+      this.knobFrame = Math.round(ctx.playhead);
+      this.flush();
+      return;
+    }
     const zoomChanged = ctx.zoom !== this.zoom;
     const lengthChanged = ctx.totalFrames !== this.totalFrames;
     const outsideSeek =
@@ -211,8 +227,10 @@ export class KnobController {
         };
       case 'speed': {
         const b = speedBounds(Math.round(ctx.playhead), ctx.totalFrames);
+        // Normally 0 (stopped); when the editor started playback, the detent for its speed.
+        const position = Math.max(b.min, Math.min(b.max, knobForSpeed(this.speed)));
         return {
-          position: 0,
+          position,
           subPositionUnit: 0,
           positionNonce: nonce,
           minPosition: b.min,

@@ -142,3 +142,24 @@ test("a track's magnet toggle adds or removes its clip edges from the knob's Scr
   await v1.click();
   await expect.poll(() => knob.config.detentPositions?.length).toBe(5);
 });
+
+test('starting playback in the editor switches the knob to Speed mode at that speed', async ({ page }) => {
+  const knob = await connect(page);
+  await page.getByTestId('play').click();
+  await expect(page.getByTestId('knob-mode')).toHaveAttribute('data-mode', 'speed');
+  await expect.poll(() => knob.config.text).toBe('SKDEMO_Speed');
+  expect(knob.config.position).toBe(1); // one detent forward = 1×
+  // Still playing at normal speed (the knob's echo doesn't change it).
+  const f0 = await playheadFrame(page);
+  await expect.poll(() => playheadFrame(page)).toBeGreaterThan(f0 + 5);
+  // L again: 2×, and the knob follows.
+  await page.keyboard.press('l');
+  await expect.poll(() => knob.config.position).toBe(2);
+  // Turning the knob takes over from there.
+  await knob.turnTo(-1);
+  await expect(page.getByTestId('knob-mode')).toContainText('-1×');
+  // Stopping in the editor puts the knob back in the middle.
+  await page.keyboard.press('k');
+  await expect.poll(() => knob.config.position).toBe(0);
+  await expect(page.getByTestId('knob-mode')).toHaveAttribute('data-mode', 'speed');
+});

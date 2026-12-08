@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncE
 import {
   addClip,
   addTrack,
+  insertTrack,
+  moveTrack,
   changeFrameRate,
   copyClips,
   deleteClips,
@@ -551,8 +553,9 @@ export function App() {
       zoom,
       editFrames,
       playing: pstate.playing,
+      speed: pstate.playing ? pstate.speed : 0,
     }),
-    [committed, pstate.frame, pstate.playing, zoom, editFrames],
+    [committed, pstate.frame, pstate.playing, pstate.speed, zoom, editFrames],
   );
   const knob = useSmartKnob(player, knobCtx, flash);
 
@@ -926,6 +929,8 @@ export function App() {
           onTrackChange={(id, patch) => apply((p) => updateTrack(p, id, patch))}
           onTrackView={(id, patch) => dispatch({ type: 'view', fn: (p) => updateTrack(p, id, patch) })}
           onRemoveTrack={(id) => apply((p) => removeTrack(p, id))}
+          onInsertTrack={(id, where) => apply((p) => insertTrack(p, id, where).project)}
+          onMoveTrack={(id, to) => apply((p) => moveTrack(p, id, to))}
           dragMedia={dragMedia}
           onDropFiles={(files, frame, trackId) => void importFilesAt(files, frame, trackId)}
         />

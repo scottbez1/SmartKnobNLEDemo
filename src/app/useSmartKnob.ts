@@ -77,9 +77,15 @@ export function useSmartKnob(player: Player, ctx: KnobContext, onMessage: (msg: 
   const { client, controller } = parts.current;
 
   // Keep the knob in sync with zoom, edits and seeks made in the UI.
+  // Playback state is read from the player itself: the knob may have changed
+  // it since this render, and a stale value would look like an editor change.
   useEffect(() => {
-    if (status === 'connected') controller.update(ctx);
-  }, [status, controller, ctx]);
+    if (status !== 'connected') return;
+    const live = player.getState();
+    controller.update({ ...ctx, playing: live.playing, speed: live.playing ? live.speed : 0 });
+    setMode(controller.mode);
+    setSpeed(controller.speed);
+  }, [status, controller, ctx, player]);
 
   const connect = useCallback(async () => {
     setStatus('connecting');

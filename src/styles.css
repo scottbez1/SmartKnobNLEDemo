@@ -2529,3 +2529,118 @@ button:disabled {
     inset: -16px;
   }
 }
+
+/* Track reorder (drag the track name) and the track menu. */
+.tl-head-top {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  border-radius: 3px;
+}
+.tl-head-top:hover .tl-menu-caret {
+  color: var(--fg);
+}
+.tl-menu-caret {
+  flex: none;
+  margin-left: auto;
+  font-size: 9px;
+  color: var(--faint);
+}
+.tl-row {
+  position: relative;
+}
+.tl-row.track-dragging > .tl-head {
+  background: var(--panel-3);
+}
+.tl-row.track-dragging {
+  opacity: 0.6;
+}
+.tl-row.track-drop-above::before,
+.tl-row.track-drop-below::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--accent);
+  z-index: 8;
+  pointer-events: none;
+}
+.tl-row.track-drop-above::before {
+  top: -2px;
+}
+.tl-row.track-drop-below::after {
+  bottom: -2px;
+}
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+.track-menu {
+  position: fixed;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel-2);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.45);
+  display: flex;
+  flex-direction: column;
+}
+.track-menu-title {
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.track-menu button {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--fg);
+  font-size: 12px;
+  text-align: left;
+}
+.track-menu button:hover:not(:disabled) {
+  background: var(--panel-3);
+}
+.track-menu button:disabled {
+  color: var(--faint);
+}
+.track-menu button.danger {
+  color: var(--danger);
+}
+@media (pointer: coarse) {
+  .track-menu button {
+    padding: 11px 10px;
+    font-size: 14px;
+  }
+}
+
+/* Narrow clips: trim handles sit just outside the edges, leaving the clip to grab and move. */
+.clip.narrow .clip-handle.start {
+  left: -16px;
+}
+.clip.narrow .clip-handle.end {
+  right: -16px;
+}
+.clip.narrow .clip-handle.start::after {
+  left: auto;
+  right: 0;
+}
+.clip.narrow .clip-handle.end::after {
+  left: 0;
+}
+@media (pointer: coarse) {
+  .clip.narrow .clip-handle.start {
+    left: -28px;
+  }
+  .clip.narrow .clip-handle.end {
+    right: -28px;
+  }
+  .clip.narrow .clip-handle.end::after {
+    left: 0;
+  }
+}

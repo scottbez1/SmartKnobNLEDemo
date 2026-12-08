@@ -77,6 +77,7 @@ function harness(ctxOverrides: Partial<KnobContext> = {}) {
     zoom: 2,
     editFrames: [0, 30, 100, 180, 300],
     playing: false,
+    speed: 0,
     ...ctxOverrides,
   };
   const k = new KnobController((c) => configs.push(c), {
@@ -201,4 +202,38 @@ test('Frames mode detent width follows zoom', async () => {
   h.k.update(h.ctx);
   assert.ok(Math.abs(h.last().positionWidthRadians! - (7.2 * Math.PI) / 180) < 1e-9);
   assert.equal(h.last().positionNonce, (n0 + 1) % 256);
+});
+
+test('playback started in the editor puts the knob in Speed mode at that speed', async () => {
+  const { knobForSpeed, speedFromKnob } = await import('../../src/smartknob/modes.ts');
+  for (const s of [1, 2, 4, 8, -1, -2, -4]) assert.equal(speedFromKnob(knobForSpeed(s), 0), s);
+  const h = harness({ playhead: 50 });
+  h.k.start(h.ctx);
+  assert.equal(h.k.mode, 'scroll');
+  // Play at 1×: Speed mode, one detent forward, and playback isn't touched.
+  Object.assign(h.ctx, { playing: true, speed: 1 });
+  h.k.update(h.ctx);
+  assert.equal(h.k.mode, 'speed');
+  assert.equal(h.last().text, 'SKDEMO_Speed');
+  assert.equal(h.last().position, 1);
+  assert.deepEqual(h.speeds, []);
+  // The knob reports that position back: still 1×, nothing changes.
+  h.state(1, 0);
+  assert.deepEqual(h.speeds, []);
+  // L again (2×): the knob follows.
+  h.ctx.speed = 2;
+  h.k.update(h.ctx);
+  assert.equal(h.last().position, 2);
+  // Turning the knob still shuttles; that is not mistaken for an editor change.
+  h.state(3, 0);
+  assert.deepEqual(h.speeds, [4]);
+  h.ctx.speed = 4;
+  const n = h.configs.length;
+  h.k.update(h.ctx);
+  assert.equal(h.configs.slice(n).some((c) => c.position === 0), false);
+  // Stopped in the editor: the knob goes back to the middle.
+  Object.assign(h.ctx, { playing: false, speed: 0 });
+  h.k.update(h.ctx);
+  assert.equal(h.k.mode, 'speed');
+  assert.equal(h.last().position, 0);
 });

@@ -8,9 +8,11 @@ import {
   deleteClips,
   editPoints,
   emptyProject,
+  insertTrack,
   isTrackAudible,
   moveClipTo,
   moveClips,
+  moveTrack,
   pasteClips,
   placeMedia,
   removeMedia,
@@ -283,4 +285,42 @@ test('placeMedia puts picture and sound on the preferred tracks, or the defaults
   r = placeMedia(bare, p.media.aud, 0);
   assert.equal(r.project.tracks.filter((t) => t.kind === 'audio').length, 1);
   assert.equal(r.project.clips.length, 1);
+});
+
+test('tracks: insert between, reorder, and numbering by position', () => {
+  let p = emptyProject(); // V1, A1
+  p = addTrack(p, 'video'); // V2 on top
+  p = addTrack(p, 'audio'); // A2 at the bottom
+  const names = () => p.tracks.map((t) => t.name).join(' ');
+  assert.equal(names(), 'V2 V1 A1 A2');
+  const v1 = p.tracks.find((t) => t.name === 'V1')!.id;
+  const v2 = p.tracks.find((t) => t.name === 'V2')!.id;
+  // A new track between V1 and V2 becomes V2; the old V2 becomes V3.
+  const r = insertTrack(p, v1, 'above');
+  p = r.project;
+  assert.equal(names(), 'V3 V2 V1 A1 A2');
+  assert.equal(p.tracks[1].id, r.trackId);
+  assert.equal(p.tracks[0].id, v2);
+  // Inserting below an audio track keeps audio together.
+  const a1 = p.tracks.find((t) => t.name === 'A1')!.id;
+  p = insertTrack(p, a1, 'below').project;
+  assert.equal(names(), 'V3 V2 V1 A1 A2 A3');
+  assert.equal(p.tracks[4].kind, 'audio');
+  // Move the top video track to the bottom of the video tracks: it becomes V1.
+  p = moveTrack(p, v2, 2);
+  assert.equal(p.tracks[2].id, v2);
+  assert.equal(p.tracks[2].name, 'V1');
+  assert.deepEqual(p.tracks.slice(0, 3).map((t) => t.kind), ['video', 'video', 'video']);
+  // Out-of-range positions clamp; video never crosses into audio.
+  p = moveTrack(p, v2, 99);
+  assert.equal(p.tracks[2].id, v2);
+  // Clips stay on their track when it moves.
+  p = addClip(p, { id: 't', kind: 'text', text: 'Hi', trackId: v2, start: 0, duration: 10 });
+  p = moveTrack(p, v2, 0);
+  assert.equal(p.clips[0].trackId, v2);
+  assert.equal(p.tracks[0].name, 'V3');
+  // Named tracks keep their name; removing renumbers the rest.
+  p = updateTrack(p, v2, { name: 'Overlays' });
+  p = removeTrack(p, p.tracks[1].id);
+  assert.equal(names(), 'Overlays V1 A1 A2 A3');
 });

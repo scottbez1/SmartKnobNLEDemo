@@ -38,6 +38,8 @@ const RULER_H = 30;
 const SNAP_PX = 10;
 const DRAG_START_PX = 4;
 const TAP_PX = 10;
+/** Below this width a clip's trim handles sit outside it, so the clip itself can still be moved. */
+const NARROW_CLIP_PX = 72;
 
 export type Tool = 'select' | 'blade';
 
@@ -65,6 +67,10 @@ interface Props {
   /** View-only track changes (automation area open, which curves): not undoable. */
   onTrackView(id: string, patch: Partial<Pick<Track, 'expanded' | 'lanes'>>): void;
   onRemoveTrack(id: string): void;
+  /** Add a track of the same kind next to `id`. */
+  onInsertTrack(id: string, where: 'above' | 'below'): void;
+  /** Move a track to position `to` among tracks of its kind (0 = top). */
+  onMoveTrack(id: string, to: number): void;
   selectedTransition: TransitionRef | null;
   onSelectTransition(ref: TransitionRef | null): void;
   /** A media bin item being dragged; dropping it on the timeline places it. */
@@ -91,6 +97,17 @@ interface Drag {
   pointerId: number;
   /** Last track offset while over a track row (kept while over an automation area). */
   trackDelta?: number;
+}
+
+/** Dragging a track header to reorder tracks. */
+interface TrackDrag {
+  id: string;
+  pointerId: number;
+  y0: number;
+  moved: boolean;
+  /** Drop position among tracks of the same kind, and where to draw the line. */
+  to?: number;
+  line?: { trackId: string; below: boolean };
 }
 
 interface Tap {
@@ -142,7 +159,7 @@ export function Timeline(props: Props) {
   /** Frame to keep under a screen x after the next zoom change. */
   const zoomAnchor = useRef<{ frame: number; offset: number } | null>(null);
   const live = useRef({ zoom, playhead, headW, onZoom: props.onZoom, cancel: () => {} });
-  live.current = { zoom, playhead, headW, onZoom: props.onZoom, cancel: () => onClipCancel() };
+  live.current = { zoom, playhead, headW, onZoom: props.onZoom, cancel: () => (onTapCancel(), cancelDrag()) };
   const prevZoom = useRef(zoom);
 
   useLayoutEffect(() => {
@@ -372,7 +389,10 @@ export function Timeline(props: Props) {
       else if (rect.right - e.clientX < edge) mode = 'trimEnd';
     }
     const ids = mode === 'move' && isSel ? selection : [clip.id];
-    e.currentTarget.setPointerCapture(e.pointerId);
+    // Capture on the timeline, not the clip: a clip moved to another track is
+    // drawn in that track's row, so its element is replaced mid-drag (and a
+    // capture on it would be lost, leaving the drag stuck).
+    scrollRef.current!.setPointerCapture(e.pointerId);
     dragRef.current = { mode, clip, ids, x0: e.clientX, y0: e.clientY, moved: false, pointerId: e.pointerId };
   };
 
@@ -418,7 +438,11 @@ export function Timeline(props: Props) {
       const rowEl = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-track-id]');
       const over = rowEl?.getAttribute('data-track-id');
       const from = sameKind.findIndex((t) => t.id === c.trackId);
-      const to = sameKind.findIndex((t) => t.id === over);
+      let to = sameKind.findIndex((t) => t.id === over);
+      // Over a track of the other kind: the nearest track of the right kind
+      // (video tracks are above audio ones).
+      const overTrack = base.tracks.find((t) => t.id === over);
+      if (to < 0 && overTrack) to = kind === 'video' ? sameKind.length - 1 : 0;
       if (to >= 0 && from >= 0) d.trackDelta = to - from;
       const trackDelta = d.trackDelta ?? 0;
       props.onPreview(moveClips(base, ids, delta, trackDelta, clipTrackKind(base, c)));
@@ -447,24 +471,79 @@ export function Timeline(props: Props) {
       else if (tap.additive) {
         props.onSelect(selected.has(clip.id) ? selection.filter((x) => x !== clip.id) : [...selection, clip.id]);
       } else props.onSelect([clip.id]);
-      return;
     }
+  };
+
+  // Drags are captured by the timeline (see onClipDown), so they end here.
+  const onDragUp = (e: RPointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
     if (!d || d.pointerId !== e.pointerId) return;
+    clipUpAt.current = { t: performance.now(), x: e.clientX, y: e.clientY };
     dragRef.current = null;
     setSnapLine(null);
     setTrimGhost(null);
     if (d.moved) props.onCommitPreview();
-    else props.onSelect([clip.id]);
+    else props.onSelect([d.clip.id]);
   };
 
-  const onClipCancel = () => {
+  const onTapCancel = () => {
     tapRef.current = null; // the browser took the touch for scrolling
+  };
+
+  const onDragCancel = (e: RPointerEvent<HTMLDivElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) cancelDrag();
+  };
+
+  function cancelDrag() {
     if (!dragRef.current) return;
     dragRef.current = null;
     setSnapLine(null);
     setTrimGhost(null);
     props.onPreview(null);
+  }
+
+  // -- track reorder and menu --------------------------------------------------
+
+  const [trackDrag, setTrackDrag] = useState<TrackDrag | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+
+  const onHeadDown = (e: RPointerEvent<HTMLElement>, t: Track) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setTrackDrag({ id: t.id, pointerId: e.pointerId, y0: e.clientY, moved: false });
+  };
+  const onHeadMove = (e: RPointerEvent<HTMLElement>) => {
+    const d = trackDrag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d.moved && Math.abs(e.clientY - d.y0) < DRAG_START_PX) return;
+    const t = base.tracks.find((x) => x.id === d.id)!;
+    const same = base.tracks.filter((x) => x.kind === t.kind);
+    const from = same.indexOf(t);
+    // The row under the pointer, if it holds the same kind of track.
+    const row = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest('[data-track-id]');
+    const over = same.findIndex((x) => x.id === row?.getAttribute('data-track-id'));
+    let next: TrackDrag = { ...d, moved: true };
+    if (over >= 0 && row) {
+      const r = row.getBoundingClientRect();
+      const below = e.clientY > r.top + r.height / 2;
+      let to = over + (below ? 1 : 0);
+      if (to > from) to -= 1;
+      next = { ...next, to, line: to === from ? undefined : { trackId: same[over].id, below } };
+    } else if (e.clientY < (scrollRef.current?.getBoundingClientRect().top ?? 0) + RULER_H) {
+      next = { ...next, to: 0, line: from === 0 ? undefined : { trackId: same[0].id, below: false } };
+    }
+    setTrackDrag(next);
+  };
+  const onHeadUp = (e: RPointerEvent<HTMLElement>, t: Track) => {
+    const d = trackDrag;
+    if (!d || d.pointerId !== e.pointerId) return;
+    setTrackDrag(null);
+    if (!d.moved) {
+      // A tap on the track name opens its menu.
+      const r = e.currentTarget.getBoundingClientRect();
+      setMenu({ id: t.id, x: r.left, y: r.bottom + 2 });
+    } else if (d.to !== undefined) props.onMoveTrack(d.id, d.to);
   };
 
   const onLaneClick = (e: React.MouseEvent) => {
@@ -499,6 +578,10 @@ export function Timeline(props: Props) {
       className={`timeline tool-${tool}${drop ? ' dropping' : ''}`}
       ref={scrollRef}
       data-testid="timeline"
+      onPointerMove={onClipMove}
+      onPointerUp={onDragUp}
+      onPointerCancel={onDragCancel}
+      onLostPointerCapture={onDragCancel}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
@@ -533,7 +616,9 @@ export function Timeline(props: Props) {
         {project.tracks.map((t) => (
           <Fragment key={t.id}>
           <div
-            className={`tl-row kind-${t.kind}${drop?.trackId === t.id ? ' drop-target' : ''}`}
+            className={`tl-row kind-${t.kind}${drop?.trackId === t.id ? ' drop-target' : ''}${
+              trackDrag?.line?.trackId === t.id ? (trackDrag.line.below ? ' track-drop-below' : ' track-drop-above') : ''
+            }${trackDrag?.moved && trackDrag.id === t.id ? ' track-dragging' : ''}`}
             style={{ height: TRACK_H }}
             data-track={t.name}
             data-track-id={t.id}
@@ -543,6 +628,11 @@ export function Timeline(props: Props) {
               onChange={(patch) => props.onTrackChange(t.id, patch)}
               onRemove={() => props.onRemoveTrack(t.id)}
               onExpand={() => props.onTrackView(t.id, { expanded: !t.expanded })}
+              onNameDown={(e) => onHeadDown(e, t)}
+              onNameMove={onHeadMove}
+              onNameUp={(e) => onHeadUp(e, t)}
+              onNameCancel={() => setTrackDrag(null)}
+              onMenu={(x, y) => setMenu({ id: t.id, x, y })}
             />
             <div className={t.hidden ? 'tl-lane hidden' : 'tl-lane'} style={{ width }} onClick={onLaneClick}>
               {trimGhost &&
@@ -565,10 +655,8 @@ export function Timeline(props: Props) {
                       if (commit) props.onCommitPreview();
                     }}
                     onPointerDown={(e) => onClipDown(e, c)}
-                    onPointerMove={onClipMove}
                     onPointerUp={(e) => onClipUp(e, c)}
-                    onPointerCancel={onClipCancel}
-                    onLostPointerCapture={onClipCancel}
+                    onPointerCancel={onTapCancel}
                   />
                 ))}
               {project.clips
@@ -632,6 +720,36 @@ export function Timeline(props: Props) {
         )}
         <div className="tl-playhead" style={{ transform: `translateX(${headW + playhead * zoom}px)` }} />
       </div>
+      {menu && (() => {
+        const t = base.tracks.find((x) => x.id === menu.id);
+        if (!t) return null;
+        const same = base.tracks.filter((x) => x.kind === t.kind);
+        const idx = same.indexOf(t);
+        const act = (fn: () => void) => () => {
+          setMenu(null);
+          fn();
+        };
+        return (
+          <div className="menu-backdrop" onPointerDown={() => setMenu(null)} onContextMenu={(e) => (e.preventDefault(), setMenu(null))}>
+            <div
+              className="track-menu"
+              role="menu"
+              style={{ left: Math.min(menu.x, window.innerWidth - 190), top: Math.min(menu.y, window.innerHeight - 190) }}
+              onPointerDown={(e) => e.stopPropagation()}
+              data-testid="track-menu"
+            >
+              <div className="track-menu-title">{t.kind === 'video' ? 'Video' : 'Audio'} track {t.name}</div>
+              <button role="menuitem" onClick={act(() => props.onInsertTrack(t.id, 'above'))}>Add track above</button>
+              <button role="menuitem" onClick={act(() => props.onInsertTrack(t.id, 'below'))}>Add track below</button>
+              <button role="menuitem" disabled={idx === 0} onClick={act(() => props.onMoveTrack(t.id, idx - 1))}>Move up</button>
+              <button role="menuitem" disabled={idx === same.length - 1} onClick={act(() => props.onMoveTrack(t.id, idx + 1))}>
+                Move down
+              </button>
+              <button role="menuitem" className="danger" onClick={act(() => props.onRemoveTrack(t.id))}>Remove track</button>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
@@ -641,18 +759,43 @@ function TrackHeader({
   onChange,
   onRemove,
   onExpand,
+  onNameDown,
+  onNameMove,
+  onNameUp,
+  onNameCancel,
+  onMenu,
 }: {
   onExpand(): void;
   track: Track;
   onChange(patch: Partial<Pick<Track, 'muted' | 'solo' | 'hidden' | 'snap'>>): void;
   onRemove(): void;
+  onNameDown(e: RPointerEvent<HTMLElement>): void;
+  onNameMove(e: RPointerEvent<HTMLElement>): void;
+  onNameUp(e: RPointerEvent<HTMLElement>): void;
+  onNameCancel(): void;
+  onMenu(x: number, y: number): void;
 }) {
   const n = track.name.replace(/^\D+/, '');
   return (
-    <div className="tl-head">
-      <div className="tl-head-top">
+    <div
+      className="tl-head"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        onMenu(e.clientX, e.clientY);
+      }}
+    >
+      <div
+        className="tl-head-top"
+        title="Drag to reorder tracks; tap for track options"
+        onPointerDown={onNameDown}
+        onPointerMove={onNameMove}
+        onPointerUp={onNameUp}
+        onPointerCancel={onNameCancel}
+        data-testid="track-name"
+      >
         <span className="tl-badge">{track.name}</span>
         <span className="tl-label">{track.kind === 'video' ? `Video ${n}` : `Audio ${n}`}</span>
+        <span className="tl-menu-caret" aria-hidden="true">▾</span>
       </div>
       <div className="tl-flags">
         {track.kind === 'video' ? (
@@ -721,10 +864,8 @@ interface ClipViewProps {
   /** A volume/keyframe edit from the gain line; `commit` on release. */
   onGainEdit(next: Clip, commit: boolean): void;
   onPointerDown(e: RPointerEvent<HTMLDivElement>): void;
-  onPointerMove(e: RPointerEvent<HTMLDivElement>): void;
   onPointerUp(e: RPointerEvent<HTMLDivElement>): void;
   onPointerCancel(): void;
-  onLostPointerCapture(): void;
 }
 
 function ClipView({ clip, project, zoom, selected, hotFrame, onGainEdit, ...h }: ClipViewProps) {
@@ -742,7 +883,7 @@ function ClipView({ clip, project, zoom, selected, hotFrame, onGainEdit, ...h }:
     <div
       className={`clip clip-${kind}${selected ? ' selected' : ''}${hotFrame === clip.start ? ' hot-in' : ''}${
         hotFrame === clipEnd(clip) ? ' hot-out' : ''
-      }`}
+      }${w < NARROW_CLIP_PX ? ' narrow' : ''}`}
       style={{ transform: `translateX(${clip.start * zoom}px)`, width: w }}
       data-testid="clip"
       data-clip-id={clip.id}
@@ -866,7 +1007,8 @@ function GainLine(props: {
 }) {
   const { clip, zoom, width, selected } = props;
   const svg = useRef<SVGSVGElement>(null);
-  const drag = useRef<{ id: number; kind: 'line' | number; y0: number; db0: number; last: Clip } | null>(null);
+  // `start` is the clip as it was when the drag began; `clip` is the live preview.
+  const drag = useRef<{ id: number; kind: 'line' | number; y0: number; db0: number; start: MediaClip; last: Clip } | null>(null);
   const base = clip.attrs?.gain ?? 0;
   const pts = clip.envelopes?.gain ?? [];
   const w = Math.min(width, 4000);
@@ -892,7 +1034,7 @@ function GainLine(props: {
     e.stopPropagation();
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
     const db0 = kind === 'line' ? base : pts[kind].v;
-    drag.current = { id: e.pointerId, kind, y0: e.clientY, db0, last: clip };
+    drag.current = { id: e.pointerId, kind, y0: e.clientY, db0, start: clip, last: clip };
   };
   const onMove = (e: RPointerEvent<Element>) => {
     const d = drag.current;
@@ -900,12 +1042,13 @@ function GainLine(props: {
     e.stopPropagation();
     const ddb = -((e.clientY - d.y0) / height()) * (DB_TOP - DB_BOTTOM);
     let next: Clip;
+    const s = d.start;
     if (d.kind === 'line') {
-      next = withParam(clip, 'gain', roundDb(d.db0 + ddb));
+      next = withParam(s, 'gain', roundDb(d.db0 + ddb));
     } else {
-      const t = clip.sourceIn + (localX(e.clientX) / w) * clip.duration;
+      const t = s.sourceIn + (localX(e.clientX) / w) * s.duration;
       const v = Math.max(DB_BOTTOM, Math.min(DB_TOP, roundDb(d.db0 + ddb)));
-      next = withGainEnvelope(clip, movePoint(pts, d.kind, t, v));
+      next = withGainEnvelope(s, movePoint(s.envelopes?.gain ?? [], d.kind, t, v));
     }
     d.last = next;
     props.onEdit(next, false);
@@ -915,7 +1058,8 @@ function GainLine(props: {
     if (!d || d.id !== e.pointerId) return;
     e.stopPropagation();
     drag.current = null;
-    if (d.last !== clip) props.onEdit(d.last, true);
+    // Compare with the drag's start: `clip` is already the preview by now.
+    if (d.last !== d.start) props.onEdit(d.last, true);
   };
   const addAt = (e: React.MouseEvent) => {
     if (!selected) return;

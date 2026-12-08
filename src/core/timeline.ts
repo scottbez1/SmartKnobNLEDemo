@@ -136,19 +136,66 @@ export function placeMedia(
 // Tracks
 
 export function addTrack(p: Project, kind: TrackKind): Project {
-  const count = p.tracks.filter((t) => t.kind === kind).length;
-  const track = makeTrack(kind, `${kind === 'video' ? 'V' : 'A'}${count + 1}`);
+  const track = makeTrack(kind, kind === 'video' ? 'V' : 'A');
   // New video tracks go on top; new audio tracks go at the bottom.
   const tracks = kind === 'video' ? [track, ...p.tracks] : [...p.tracks, track];
-  return { ...p, tracks };
+  return renumberTracks({ ...p, tracks });
+}
+
+/** Add a track of the same kind directly above or below `refId`. */
+export function insertTrack(p: Project, refId: string, where: 'above' | 'below'): { project: Project; trackId: string } {
+  const i = p.tracks.findIndex((t) => t.id === refId);
+  if (i < 0) return { project: p, trackId: '' };
+  const kind = p.tracks[i].kind;
+  const track = makeTrack(kind, kind === 'video' ? 'V' : 'A');
+  const tracks = [...p.tracks];
+  tracks.splice(where === 'above' ? i : i + 1, 0, track);
+  return { project: renumberTracks({ ...p, tracks }), trackId: track.id };
+}
+
+/**
+ * Move a track to position `to` among the tracks of its kind (0 = top).
+ * Video tracks always stay above audio tracks.
+ */
+export function moveTrack(p: Project, trackId: string, to: number): Project {
+  const t = p.tracks.find((x) => x.id === trackId);
+  if (!t) return p;
+  const same = p.tracks.filter((x) => x.kind === t.kind);
+  const from = same.indexOf(t);
+  const dest = Math.max(0, Math.min(same.length - 1, to));
+  if (dest === from) return p;
+  same.splice(from, 1);
+  same.splice(dest, 0, t);
+  const video = t.kind === 'video' ? same : p.tracks.filter((x) => x.kind === 'video');
+  const audio = t.kind === 'audio' ? same : p.tracks.filter((x) => x.kind === 'audio');
+  return renumberTracks({ ...p, tracks: [...video, ...audio] });
+}
+
+const AUTO_NAME = /^[VA]\d*$/;
+
+/**
+ * Number tracks by position, like other editors: V1 is the bottom video
+ * track, A1 the top audio track. Tracks given their own name keep it.
+ */
+export function renumberTracks(p: Project): Project {
+  const video = p.tracks.filter((t) => t.kind === 'video');
+  const audio = p.tracks.filter((t) => t.kind === 'audio');
+  const name = (t: Track) => (t.kind === 'video' ? `V${video.length - video.indexOf(t)}` : `A${audio.indexOf(t) + 1}`);
+  let changed = false;
+  const tracks = p.tracks.map((t) => {
+    if (!AUTO_NAME.test(t.name) || t.name === name(t)) return t;
+    changed = true;
+    return { ...t, name: name(t) };
+  });
+  return changed ? { ...p, tracks } : p;
 }
 
 export function removeTrack(p: Project, trackId: string): Project {
-  return {
+  return renumberTracks({
     ...p,
     tracks: p.tracks.filter((t) => t.id !== trackId),
     clips: p.clips.filter((c) => c.trackId !== trackId),
-  };
+  });
 }
 
 export function updateTrack(

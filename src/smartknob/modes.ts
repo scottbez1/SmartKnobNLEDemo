@@ -85,6 +85,13 @@ export function speedBounds(playhead: number, totalFrames: number): { min: numbe
   };
 }
 
+/** The knob position that plays at `speed` (inverse of speedFromKnob, to whole detents). */
+export function knobForSpeed(speed: number): number {
+  if (speed === 0) return 0;
+  const n = Math.round(Math.log2(Math.abs(speed)) + 1);
+  return Math.sign(speed) * Math.max(1, Math.min(SPEED_MAX, n));
+}
+
 /** Playback speed multiplier from knob position + sub-position. */
 export function speedFromKnob(position: number, subPosition: number): number {
   const a = Math.abs(subPosition);

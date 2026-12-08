@@ -94,3 +94,36 @@ test.describe('pinch', () => {
     expect((await clip.boundingBox())!.width / w0).toBeLessThan(3.5);
   });
 });
+
+test('touch: drag a clip to another track and back', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'phone only');
+  await page.goto('/');
+  const cdp = await page.context().newCDPSession(page);
+  const drag = async (x: number, y: number, x2: number, y2: number) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 10; i++) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + ((x2 - x) * i) / 10, y: y + ((y2 - y) * i) / 10 }],
+      });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  const on = (track: string) => page.locator(`[data-track="${track}"] [data-testid="clip"]`).filter({ hasText: 'Spotlight' });
+  const spot = page.locator('[data-testid="clip"]').filter({ hasText: 'Spotlight' });
+  await spot.scrollIntoViewIfNeeded();
+  let b = (await spot.boundingBox())!;
+  await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(spot).toHaveClass(/selected/);
+  for (const target of ['V3', 'V2']) {
+    b = (await spot.boundingBox())!;
+    const row = (await page.locator(`[data-track="${target}"] .tl-lane`).boundingBox())!;
+    await drag(b.x + b.width / 2, b.y + b.height / 2, b.x + b.width / 2, row.y + row.height / 2);
+    await expect(on(target)).toHaveCount(1);
+    await expect(spot).toHaveClass(/selected/);
+  }
+  // Nothing is left mid-drag: a tap elsewhere on the lane deselects as usual.
+  const lane = (await page.locator('[data-track="V3"] .tl-lane').boundingBox())!;
+  await page.touchscreen.tap(lane.x + 20, lane.y + lane.height / 2);
+  await expect(spot).not.toHaveClass(/selected/);
+});
