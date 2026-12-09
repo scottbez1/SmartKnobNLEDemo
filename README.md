@@ -4,6 +4,10 @@ A browser-based video editor (non-linear editor) that you can drive with a
 [SmartKnob](https://github.com/scottbez1/smartknob) over Web Serial. See
 [`docs/SPEC.md`](docs/SPEC.md) for the agreed scope.
 
+**Try it: <https://scottbez1.github.io/SmartKnobNLEDemo/>**
+
+[![SmartKnob NLE demo video](https://img.youtube.com/vi/MiUR7Qf6pKA/maxresdefault.jpg)](https://youtu.be/MiUR7Qf6pKA)
+
 ## Features
 
 - Any number of video and audio tracks, with mute, solo and hide. Drag a track's name to reorder it; tap the name (or right-click the header) to add a track above or below, move or remove it
@@ -85,9 +89,10 @@ cd smartknob-nle-site
 python3 -m http.server --bind 127.0.0.1 8000   # then open http://localhost:8000
 ```
 
-Publishing to GitHub Pages is built in but off. To turn it on, set the Pages
-source to "GitHub Actions" in the repository settings and add a repository
-variable `PAGES_ENABLED` = `true`. Pushes to `main` then deploy.
+Pushes to `main` also deploy the site to GitHub Pages
+(<https://scottbez1.github.io/SmartKnobNLEDemo/>). This needs the Pages source
+set to "GitHub Actions" and the repository variable `PAGES_ENABLED` = `true`
+(both are set here; forks have deploys off until they set them).
 
 `npm run build:artifact` packs the build into a single HTML page
 (`artifact/smartknob-nle.html`) for sharing.
